@@ -15,9 +15,11 @@ bash <(curl -fsSL https://raw.githubusercontent.com/bn-skn/claude-subteams/main/
 Or clone and run manually:
 
 ```bash
-git clone https://github.com/bn-skn/claude-subteams ~/.claude/plugins/claude-subteams
-bash ~/.claude/plugins/claude-subteams/scripts/install.sh
+git clone https://github.com/bn-skn/claude-subteams /tmp/claude-subteams
+bash /tmp/claude-subteams/scripts/install.sh
 ```
+
+If the script doesn't work, see [INSTALL.md](INSTALL.md) for manual steps.
 
 ## Activation
 
