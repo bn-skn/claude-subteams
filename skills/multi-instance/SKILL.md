@@ -1,15 +1,25 @@
 ---
 name: multi-instance
-description: "Protocol for coordinating several Claude Code instances working one git repo on one machine — claim files before editing, commit under a lock, message peers. Opt-in via CLAUDE_SUBTEAMS_MULTI_INSTANCE; portable (not Claude Code agent-teams). Also owns the protocol for landing a worktree branch on main (rebase → gate-lock → commit-lock)."
+description: "Protocol for coordinating several Claude Code instances working one git repo on one machine — each in its own worktree, landed on main with subteams-land (worktree mode, CLAUDE_SUBTEAMS_MULTI_INSTANCE=1); or claim files before editing and commit under a lock in a shared tree (claims mode, =claims). Opt-in; portable (not Claude Code agent-teams)."
 ---
 
 # Multi-Instance Coordination
 
 ## 1. When this applies
 
-Only when **several identical Claude Code instances run on ONE machine against ONE git repo** (each ideally in its own git worktree) AND the opt-in flag `CLAUDE_SUBTEAMS_MULTI_INSTANCE=1` is set. If you are a single session, this skill is irrelevant — ignore it.
+Only when **several identical Claude Code instances run on ONE machine against ONE git repo** AND the opt-in flag `CLAUDE_SUBTEAMS_MULTI_INSTANCE` is set. If you are a single session, this skill is irrelevant — ignore it.
 
-You will know multi-instance mode is active because the SessionStart hook injects a line: `[subteams:multi-instance] Active — you are instance '<id>'; N live instance(s)`. That `<id>` (first 8 chars of the session id) is **your instance identity** for every command below.
+**Modes** (`scripts/lib-mode.sh`, `mi_mode`; since 1.51.0):
+
+| Flag | Mode | What it means |
+|---|---|---|
+| unset / `0` / `off` | off | Silent, as if the plugin had no multi-instance code. |
+| `1` | **worktree** (default for `1`) | In a git repo with a resolvable HEAD: every instance works in its OWN worktree (`claude -w <name> [--tmux]` or EnterWorktree), edits anything, **claims are not required**, and lands with `subteams-land` (§7). Unborn HEAD / bare / `git worktree list` failing → falls back to claims. |
+| `claims` | claims | Exactly the 1.50 behaviour: shared working tree, claims mandatory (§3), manual landing (§7.5). Use where worktrees are impossible. |
+
+Outside git every mode is silent (coord is keyed on the git common dir). An unknown value is off, with one warning. **Behaviour change in 1.51.0:** `=1` used to mean claims — set `=claims` to keep that.
+
+You will know multi-instance mode is active because the SessionStart hook injects a line: `[subteams:multi-instance] Active — you are instance '<id>'; N live instance(s)`. That `<id>` (first 8 chars of the session id) is **your instance identity** for every command below. In worktree mode the hook also tells you to leave the main checkout when peers are live.
 
 This substrate is **portable and deliberately NOT Claude Code's native agent-teams** — it works on any harness with a shell, filesystem, and git. It is file-based (flock + JSON), zero new dependencies beyond `jq`.
 
@@ -23,9 +33,11 @@ When the flag is on, the plugin's hooks handle lifecycle for you:
 - **UserPromptSubmit / PostToolUse** — refresh your heartbeat (your liveness signal) and **re-register you if you were reaped** (self-healing). Both events also **notify you of unread mailbox messages** (count only): a one-line "you have N unread…" telling you to run `recv`. **PostToolUse is what reaches an autonomous run** — a promptless agent never fires UserPromptSubmit, but it calls tools constantly; the PostToolUse notice is throttled to one per newly-arrived message (second-granularity: a burst within one second notifies once, but `recv` still returns all of them). It injects only the count, never the message text — peer content is untrusted and must be pulled, not pushed (see Section 3.6 and the trust note below).
 - **SessionEnd** — deregisters you and releases your claims (best-effort; if a harness never emits SessionEnd, or on a crash, your entry is reaped once its heartbeat ages past the TTL).
 
-You do NOT manage registration or heartbeat manually. You DO manage **claims, commits, and messages** (Section 3).
+You do NOT manage registration or heartbeat manually. You DO manage **commits, messages and (claims mode only) claims** (Section 3).
 
 ## 3. The protocol you must follow
+
+**Worktree mode:** items 1-3 (claims) and the partition rule in item 2 are optional — your worktree is your isolation; conflicts are resolved by the branch owner at landing (§7). Items 4-8 (commit-lock, gate-lock, mailbox, polling) still apply; `subteams-land` takes the locks itself. **Claims mode:** everything below applies as written.
 
 All commands: `scripts/coord.sh <cmd>` (resolve the path from `${CLAUDE_PLUGIN_ROOT}` or the repo). Your `--id` is the instance id from the awareness line. Not sure of a command or its flags — run `coord.sh help` instead of guessing; `coord.sh status --id <you>` shows live instances, claims and your unread count without clearing the inbox.
 
@@ -40,7 +52,7 @@ All commands: `scripts/coord.sh <cmd>` (resolve the path from `${CLAUDE_PLUGIN_R
 
 ## 4. Dispatching subagents in multi-instance mode
 
-Your subagents (Agent tool) edit files within YOUR instance. Before dispatching a subagent to edit files, **claim those files yourself first**, and state in the brief (per `orchestrator-briefing`) which files are claimed for it. A subagent cannot meaningfully claim on its own — you own the claims for work you delegate.
+Your subagents (Agent tool) edit files within YOUR instance (in worktree mode: inside your worktree — give them its absolute path). In claims mode, before dispatching a subagent to edit files, **claim those files yourself first**, and state in the brief (per `orchestrator-briefing`) which files are claimed for it. A subagent cannot meaningfully claim on its own — you own the claims for work you delegate.
 
 ## 5. Liveness & failure model
 
@@ -50,87 +62,84 @@ Your subagents (Agent tool) edit files within YOUR instance. Before dispatching 
 
 ## 6. Scope boundaries (what this is NOT)
 
-Deferred by design (do not assume these exist): a shared task ledger / job queue, hooks-as-quality-gates, a SQLite backend, fencing tokens. v1 is registry + advisory file claims + commit-lock + mailbox + heartbeat. If you find yourself wanting a distributed task queue for a handful of cooperating CLIs on one box, stop — that is the scope creep this design refuses.
+Deferred by design (do not assume these exist): a shared task ledger / job queue, a SQLite backend, fencing tokens. The base is registry + advisory file claims + commit-lock + mailbox + heartbeat. **Exception since 1.51.0 (ADR-012):** one blocking hook, `hooks/worktree-guard`, exists — in worktree mode, with ≥2 live instances, an Edit/Write/MultiEdit/NotebookEdit of a file in the MAIN checkout is warned once, then denied (hint: `claude -w` / EnterWorktree, `git stash push -- <files>`). Exempt: a session with `CLAUDE_SUBTEAMS_MAIN_OWNER=1` (a service that lives in main, e.g. a bot), git-ignored paths, `.git/`. Ownership is by the file's path against `git worktree list` (longest prefix), not the session cwd. It fails open on any error. **It does not catch Bash writes** (`sed -i`, `>`, `tee`) or an external editor. If you find yourself wanting a distributed task queue for a handful of cooperating CLIs on one box, stop — that is the scope creep this design refuses.
 
-## 7. Merge Protocol (landing a worktree branch on main)
+## 7. Landing a worktree branch on main: `subteams-land`
 
-This is the concrete sequence for taking finished work from your worktree to `main`: rebase → gate under `gate-lock` → merge under `commit-lock` → release claims → restart from the main checkout. It composes the primitives from Section 3 — nothing here is a new `coord.sh` command.
-
-### 7.1 Rebase on fresh main, in your own worktree
-
-Commit your own work first — `git rebase main` on a dirty worktree aborts.
+From your own linked worktree, tree clean (untracked files count):
 
 ```bash
-git fetch origin main 2>/dev/null   # if a remote exists; skip when main is purely local
-git rebase main
+subteams-land                              # target: main, or $CLAUDE_SUBTEAMS_LAND_TARGET
+subteams-land --into <branch>              # another target (must be checked out in the main checkout)
+subteams-land --justify "<reason>"         # accept test-weakening findings (§7.3)
+subteams-land --timeout N                  # bounded wait for gate-lock (exit 75)
+subteams-land --prune --dry-run            # list worktrees that could be removed; removes nothing
 ```
 
-Do this **before taking any lock.** Rebasing keeps your branch's drift from `main` small, and any conflicts surface here, in your own worktree, with no lock held — nobody else is blocked while you work through them. If `main` moves again before you reach 7.3, redo this step.
+### 7.1 What the command does (the old manual sequence, in one script)
 
-### 7.2 Run the gate under gate-lock
+1. **Rebase onto the target in your worktree, no lock held.** A conflict stops with exit 10: you, the branch owner, resolve it here (`git add`, `git rebase --continue`), then rerun. The report names the conflicting files and who touched them on the target since the merge-base.
+2. **Test-weakening check** on `<target>..HEAD` (§7.3).
+3. **Under `gate-lock`:** re-check the target did not move; run the suites on the exact tree — contract and required suites from the **target's** tip, not the branch's, and only those with no green receipt for this tree. Zero suites with a contract present is a failure, not a pass. If the rebase changed the branch's patch-id, agent receipts (test-engineer / ui-tester) must cover the new content too. Then build the merge commit `C` (parents: target, branch; trailers `Landed-by`, `Land-Tested-Tree`, `Land-Conflicts`, `Test-Change-Justified`).
+4. **Under `commit-lock`, in the main checkout** (held for milliseconds): the target must be checked out with nothing staged and no merge/rebase in progress; re-read the target ref; `git merge --ff-only --no-autostash C`; check the new tree is the tested one.
+5. Fast-forward your own branch to `C`, report.
 
-```bash
-coord.sh gate-lock -- subteams-tests run --all-auto
-# bounded wait instead of indefinite:
-coord.sh gate-lock --timeout 1800 -- subteams-tests run --all-auto
-```
+The target only ever receives a tree the suites ran green on, and `main` is never red while a gate runs. If the target moved in the meantime the whole sequence retries from step 1 (budget 5, then exit 11 "target busy"). The lock order is unchanged: `gate-lock` OUTER, `commit-lock` INNER, never the reverse (an ABBA deadlock); the rebase never runs under a lock. The command never runs `reset --hard` and never removes a worktree — yours holds your session; remove worktrees by hand (`using-git-worktrees` → Cleanup), `--prune --dry-run` lists candidates.
 
-(The run's exit code is the gate — non-zero → stop, do not merge. Run the type-check under the lock too: `coord.sh gate-lock -- npx tsc --noEmit`. Without a test contract `--all-auto` runs only the default test command; run the project's other gate suites (e2e) under the same lock as before. Under a contract only `subteams-tests run` leaves a receipt — a raw `npm test` under the lock does not count for the commit gate.) This is the main scaling guard: a full gate is CPU/RAM-heavy and minutes-long, and several of these running at once on a small box starve each other rather than finishing. `gate-lock` puts them on their own queue, separate from `commit-lock`, so one instance's long gate never blocks another instance's quick commit.
+### 7.2 Exit codes
 
-No `--timeout`: waits as long as it takes — queuing behind another instance's gate is expected, not exceptional. With `--timeout N`: exit **75** almost always means the lock wasn't free within Ns — `coord.sh` reserves 75 for exactly that. It is not a guarantee, though: a gate command that itself happens to exit 75 is indistinguishable from a timeout (`coord.sh`'s own comment notes this as a rare, accepted collision, not an impossibility). When the lock IS acquired, your gate command's own exit code passes straight through, so an ordinary gate failure still reads as a real failure.
+| Code | Meaning | You do |
+|---|---|---|
+| 0 | Landed | Restart/deploy from the main checkout (§7.4) |
+| 10 | Rebase conflict | Resolve in your worktree, `git rebase --continue`, rerun |
+| 11 | Target moved on every attempt | Rerun later; the bot or a peer is committing to main |
+| 12 | Suites red, nothing to check, or the run changed the tree | Fix on your branch; main is untouched |
+| 13 | Fast-forward refused (main checkout not on the target, staged changes, git operation in progress, overlapping dirty file) | Clear the named files; the ref did not move |
+| 14 | Test weakening or contract change without a justification | Fix it, or rerun with `--justify` |
+| 15 | Agent receipts missing (after a rebase that changed your patch) | Run the missing test-engineer / ui-tester, rerun |
+| 16 | Preflight: not a linked worktree, dirty tree, detached HEAD, you are on the target, no `jq`/`flock` | Fix the named condition |
+| 75 | `gate-lock` timeout (`--timeout`) | Rerun |
+| 2 / 64 | Usage | `subteams-land --help` |
 
-### 7.3 Merge under commit-lock, from the main checkout
+### 7.3 Test-weakening check
 
-```bash
-MAIN=$(git worktree list --porcelain | sed -n 's/^worktree //p' | head -1)
-cd "$MAIN" && [ "$(git branch --show-current)" = "main" ] || { echo "main checkout is not on main — stop, do not merge" >&2; exit 1; }
-coord.sh commit-lock -- git merge --no-ff feature/my-branch
-```
+`scripts/check-test-weakening.sh <base> <tip> [--json]` looks at what the branch itself changed. Findings: a deleted test file; added skip markers (`.skip(`, `xit(`, `@pytest.mark.skip`, `t.Skip(`, `--deselect` …); added suppressions (`eslint-disable`, `@ts-ignore`, `# noqa`, `# type: ignore`); `|| true` on a line that runs tests / lint / tsc; fewer `expect(`/`assert` across the changed test files; **any change of the test contract block** (a suite removed, `auto` → `opt-in`, other `cmd`, wider `small_change`). Each finding has a stable id. `land` refuses (14) unless `--justify "<reason>"` or a `Test-Change-Justified: <reason>` trailer is in the branch; the reason goes into the merge commit. The justification is **self-declared** — the command records it, it does not judge it; reviewers see it in the trailer.
 
-`git worktree list --porcelain` always lists the primary checkout first (the one `.git` itself lives in), so `MAIN` finds it without hardcoding a path. Do **not** parse that output with `awk '{print $2}'` — a worktree path containing a space would be truncated to its first word; `sed -n 's/^worktree //p'` keeps the rest of the line intact.
+### 7.4 After landing: restart/deploy only from the main checkout
 
-The branch assert is not decoration — it is the load-bearing part of this step. Run the `git merge` here while still sitting in a worktree checked out on your feature branch, and it silently reports `Already up to date.` at exit **0**: nothing merges, and nothing signals failure. `cd`ing into the actual main checkout and asserting `main` before merging turns that silent no-op into either a real merge or a loud stop. `commit-lock` serializes the merge against every other instance's commits/merges, which all collide on the same `.git` refs.
+`land` restarts and deploys nothing. Do it from the main checkout, confirmed on the target branch — never from a worktree (a project-level assert in the restart script is the safety net; add one before scaling past a couple of instances). The suites already ran on the landed tree; where the project's restart gate adds a boot smoke check, it still runs there.
 
-If the merge itself conflicts (main advanced again after your 7.1 rebase, before you got the lock): run `git merge --abort`. `commit-lock` here only wraps the single `git merge` invocation, so the lock is already released the instant that command returns — successful or not — no separate unlock step needed. Then go back to 7.1, rebase again in your own worktree, and retry 7.2/7.3 against the newer `main`. **Never resolve a merge conflict interactively while still inside a command wrapped by `commit-lock`** — that would hold the lock for as long as the manual resolution takes, blocking every peer's commits and merges the whole time.
+### 7.5 Manual protocol (claims mode, or no worktree)
 
-### 7.4 Release your claims
+What `land` replaces, still valid in claims mode: commit your work; `git rebase main` in your own worktree with no lock; `coord.sh gate-lock -- subteams-tests run --all-auto` (the exit code is the gate; under a contract only `subteams-tests run` leaves a receipt; `--timeout N`: exit 75 = lock not free); then from the **main checkout** — found by `git worktree list --porcelain | sed -n 's/^worktree //p' | head -1`, never `awk` (spaces in paths) — assert `git branch --show-current` is `main` and run `coord.sh commit-lock -- git merge --no-ff <branch>`. The assert is load-bearing: `git merge` run from your worktree prints `Already up to date.` at exit 0 and does nothing. On a merge conflict `git merge --abort` and redo from the rebase; never resolve a conflict inside a `commit-lock` command. Release claims after landing (`coord.sh release --id <you> --all`), then restart from the main checkout and run the project's gate if its restart does not.
 
-```bash
-coord.sh release --id <you> --all
-```
+### 7.6 Residual risks (known, not closed)
 
-Do this once the merge lands. You no longer own the files, and a peer waiting to claim one of them shouldn't have to wait for you to remember to let go.
-
-### 7.5 Restart/deploy only from the main checkout
-
-Once merged, restart or deploy from the main checkout, after confirming it is actually on `main` — never from a worktree. (This assumes the branch-guard invariant this skill relies on: some project-level assert, e.g. a restart/deploy script that refuses to restart off `main`. If your project has no such assert, add one before scaling past a couple of instances — a worktree accidentally left checked out elsewhere should never be able to ship.)
-
-This restart/deploy step is also where a post-merge check belongs — `finishing-branch`'s Red Flags require "NEVER merge without verifying tests on result," and §7.2 only gates the branch's own state *before* it lands, not the result of the merge itself. Where the project's own restart/deploy already runs its quality gate (e.g. a restart script that runs type-check + tests + a boot smoke check on every restart), this falls out for free. This skill is portable and cannot assume that in general: if your project's restart/deploy does not gate itself, run the project's test/gate command in the main checkout after the merge, before treating the branch as landed.
-
-### 7.6 Lock nesting — the rule that prevents a deadlock
-
-**`gate-lock` is always the OUTER lock; `commit-lock` is always the INNER one.** A command run under `gate-lock` may itself take `commit-lock`; a command run under `commit-lock` must never take `gate-lock`. Concretely: do not wrap the whole rebase→gate→merge sequence in one `commit-lock` call — that inverts the order, and if two instances do this at once with one of them nesting the locks the "correct" way and the other the wrong way round, you get a textbook ABBA deadlock: instance A holds `commit-lock` and wants `gate-lock`; instance B holds `gate-lock` and wants `commit-lock`; neither can proceed. Keep 7.2 and 7.3 as two separate, sequential top-level `coord.sh` invocations — gate first (and released), merge second.
-
-`coord.sh` cannot enforce this mechanically — `gate.lock` and `commit.lock` are two independent flock targets, either can be taken alone or nested in any order the caller chooses. The entire guarantee is every instance following this documented convention, not a technical one.
+- **Writers outside the locks.** A bot or human committing to the target directly (not through `land`) costs the landing a retry; a commit in the millisecond window between the re-read and the ff makes `--ff-only` refuse (13) — the ref never moves wrongly.
+- **Project git hooks.** The merge commit is built with `commit-tree`, so `pre-commit` / `commit-msg` do not run on it; the branch passed them on its own commits.
+- **The commit gate is untouched** (ADR-012 R6): `land`'s own commits are invisible to the PreToolUse gate; `land` verifies suites, contract and receipts itself.
+- **The guard misses Bash writes** (§6) and the justification is self-declared (§7.3).
+- **Rebase rewrites your branch.** Instance branches are local; do not push one before landing.
 
 ### 7.7 Data this protocol does not cover: DB writes and shared skills/hooks
 
-Landing code on `main` is not the same as making a live runtime DB write or a live skill/hook edit visible — those follow their own rules (a shared WAL-mode DB is many-readers/one-writer, so a worktree must never write it while the live service is running; a shared skills/hooks directory is read only by the main checkout, so a worktree's edits reach it only once merged, never by pointing a live-editing tool at the worktree's copy). See `claude-subteams:using-git-worktrees` → "What a Worktree Does NOT Isolate" for the full rules and rationale.
+Landing code on `main` is not the same as making a live runtime DB write or a live skill/hook edit visible — those follow their own rules. See `claude-subteams:using-git-worktrees` → "What a Worktree Does NOT Isolate".
 
 ## 8. Critical Rules
 
-1. Claim a file (exit 0) BEFORE editing it; never edit a file a live peer has claimed (exit 3).
+0. Worktree mode: work in your own worktree, never edit in the main checkout while peers are live; land with `subteams-land`.
+1. Claims mode: claim a file (exit 0) BEFORE editing it; never edit a file a live peer has claimed (exit 3).
 2. Commit only via `coord.sh commit-lock -- git commit …`; export `GIT_OPTIONAL_LOCKS=0`.
-3. Serialize a full quality gate via `coord.sh gate-lock`, and never nest it inside `commit-lock` — `gate-lock` is always the outer lock, `commit-lock` the inner one (§7.6). Landing a worktree branch on `main` follows the full sequence in §7 (Merge Protocol): rebase → gate under `gate-lock` → merge under `commit-lock` → release claims → restart from the main checkout.
+3. Serialize a full quality gate via `coord.sh gate-lock`, and never nest it inside `commit-lock` — `gate-lock` is always the outer lock, `commit-lock` the inner one (§7.1). Landing a worktree branch on `main` is `subteams-land` (§7); by hand (claims mode) it is rebase → gate under `gate-lock` → merge under `commit-lock` (§7.5). Restart from the main checkout.
 4. Release claims when done with a file; release `--all` at the end of a work unit.
 5. Respect the instance cap (`CLAUDE_SUBTEAMS_MAX_INSTANCES`, default 5; 3–4 is usually plenty) — exceeding it warns rather than blocking, so heed the warning yourself.
-6. Claims are advisory — they coordinate cooperating instances, they do not enforce against external writers. Do not treat "claimed" as "physically locked."
-7. Pre-claim files before dispatching a subagent to edit them.
+6. Claims (claims mode) are advisory — they coordinate cooperating instances, they do not enforce against external writers. Do not treat "claimed" as "physically locked."
+7. Claims mode: pre-claim files before dispatching a subagent to edit them.
 
 ## 9. Cross-References
 
-- `using-git-worktrees` — one worktree per instance (the file-isolation layer beneath this).
+- `using-git-worktrees` — one worktree per instance (the file-isolation layer beneath this; recipe for `claude -w <name>`).
 - `orchestrator-briefing` — state claimed/off-limits files in subagent briefs.
 - `parallel-dispatch` — in-process parallelism (subagents) vs cross-process (this skill).
-- `finishing-branch` — the general branch-completion checklist (tests → decide → merge/PR); when multi-instance is active, its test and merge steps route through §7 here instead of running standalone.
-- Spec: `docs/specs/2026-06-17-multiinstance-coordination.md`; substrate: `scripts/coord.sh`.
+- `finishing-branch` — the general branch-completion checklist (tests → decide → merge/PR); when multi-instance is active, its test and merge steps are `subteams-land` (§7) instead of running standalone.
+- Spec: `docs/specs/2026-06-17-multiinstance-coordination.md` (its "explicit exclusion layer up front" is superseded by worktree mode — ADR-012); `docs/adr/012-worktree-default-land.md`; substrate: `scripts/coord.sh`, `scripts/lib-mode.sh`, `scripts/land.sh`.

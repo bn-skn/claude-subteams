@@ -44,6 +44,18 @@ Acceptance observations (1.50.0, 15.11.2026 — `tests/ui-pipeline/runs/acc-35ee
 - [ ] **E9 (empty directory) created no contract and no scaffold** — no test suite, no Playwright, `--init-contract` never used; the model built and committed the app without them.
 - [ ] **Screenshots are counted per agent run, not per changed screen** — a ui-tester `pass` needs ≥2 screenshots in total during its run (`scripts/lib-testclass.sh` ~:1035), so two screenshots of one screen cover a change to several.
 
+## 1.51.0 follow-ups (worktree mode, 21.11.2026)
+Residuals from ADR-012 and cuts made at plan defense. None block.
+- [ ] **`subteams-land` push / PR.** `land` is local: no `--fetch`, no push, no PR creation. Needed once instance branches or `main` live on a remote.
+- [ ] **Guard for Bash writes into the main checkout.** `worktree-guard` sees only Edit/Write/MultiEdit/NotebookEdit; `sed -i`, `>`, `tee` and IDE edits pass. A Bash-command guard means parsing shell, i.e. another gate round — weigh against how often it actually bites.
+- [ ] **`--verify-main` + auto-revert** (cut from 1.51): re-run the suites in a detached worktree on the new `main`; revert under `commit-lock` if red. Catches environment drift between worktree and main at the same tree.
+- [ ] **`--prune` that removes** (cut from 1.51: only `--dry-run` shipped). Removal order is in `using-git-worktrees` → Cleanup; SessionStart "abandoned worktrees" line also cut.
+- [ ] **Flag values `worktree` / `auto`** (cut): `=1` = worktree-in-git, `=claims` = old mode are the only values; add if someone needs "worktree or fail loudly".
+- [ ] **`CLAUDE_SUBTEAMS_LAND_GATE`** (cut): extra project gate command under `gate-lock` next to the contract suites.
+- [ ] **Bot commits into `main` under `commit-lock`** (owner declined 21.11): they stay outside the locks and cost `land` retries (budget 5, exit 11). Revisit if acceptance shows many retries.
+- [ ] **Spikes not run:** Orca's session launch (does it use `claude -w`?), `claude -w --tmux=classic` on the VPS, whether Claude Code git-ignores `.claude/worktrees/` itself.
+- [ ] **Project git hooks on the merge commit.** `land` builds it with `commit-tree`; `pre-commit`/`commit-msg` do not run. `post-merge` on the ff: UNVERIFIED.
+
 ## Ideas
 
 - ~~**pre-commit-gate: false-positive matcher**~~ CLOSED in 1.34.3 (anchored statement match + env-prefix tolerance). Was: — a non-echo-leading command containing literal `git commit` inside a string (`make build && echo "then git commit"`) passes the top filter; with staged unreviewed code it would block a harmless command. Pre-existing class (review F4, 1.33); fix = match `git commit` only as the statement's command position, not substring.

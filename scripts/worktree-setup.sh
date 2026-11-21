@@ -3,8 +3,11 @@
 #
 # Run this once right after `git worktree add` (or `claude --worktree <name>`) creates a
 # new linked worktree. It never touches the main checkout's content — it only wires the
-# new worktree up to share what's safe to share (node_modules) and clears what must never
-# be shared across branches (stale build caches). It does NOT touch .env, store/, or any
+# new worktree up to share what's safe to share (node_modules: the root one and every
+# nested one next to a tracked package.json, as per-entry MIRRORS so workspace links stay
+# inside the worktree), clears what must never be shared across branches (stale build
+# caches), and finally runs the project's own `.worktree-setup` hook if the repo has one
+# (builds gitignored artifacts the tests need). It does NOT touch .env, store/, or any
 # runtime DB — that's `.worktreeinclude`'s job (gitignored secrets) and the main
 # checkout's job (live state), never a linked worktree's.
 #
@@ -33,16 +36,20 @@
 # (`process.versions.modules`). Re-running `npm install` per worktree means N full copies
 # plus N native rebuilds — for a live-service repo, `npm install` from ANYWHERE other than
 # the main checkout also risks mutating the one node_modules a running process depends on.
-# The fix: every worktree SYMLINKS the main checkout's node_modules instead of installing
-# its own, and only the main checkout ever runs `npm install`/`npm ci`.
+# The fix: every worktree LINKS to the main checkout's installed packages instead of
+# installing its own, and only the main checkout ever runs `npm install`/`npm ci`. Details
+# (mirror vs. whole-directory symlink, what's not shared) at the Node.js section below.
+#
+# Environment: WORKTREE_SETUP_NM_DEPTH (default 4) bounds how deep nested node_modules are
+# looked for. The project hook gets WORKTREE_SETUP_MAIN / WORKTREE_SETUP_TARGET.
 #
 # Exit codes: 0 success (including a no-op re-run or a non-fatal warning — this script
 # reports problems loudly but does not abort on recoverable ones, so it's safe to call
 # from an automated worktree-creation step); 1 usage/argument error; 2 target is not a
 # linked worktree (see the main-checkout check below) or not inside a git working tree at
 # all; 3 the target IS a linked worktree but setup couldn't complete — git repo state
-# prevented determining the main worktree, or a filesystem operation (symlink creation)
-# failed. 1/2 mean "you called this wrong or pointed it at the wrong directory"; 3 means
+# prevented determining the main worktree, a filesystem operation (symlink creation)
+# failed, or the project's `.worktree-setup` hook is not executable or exited non-zero. 1/2 mean "you called this wrong or pointed it at the wrong directory"; 3 means
 # "you called it right and it still didn't work — go read the warning above."
 
 set -uo pipefail
@@ -224,11 +231,44 @@ _info "target worktree : $TARGET"
 _info "main checkout   : $MAIN_WORKTREE"
 
 # ==========================================================================
-# Node.js: symlink node_modules from the main checkout, never install our own.
+# Node.js: share node_modules with the main checkout, never install our own.
+#
+# Every package directory of the repo that has a node_modules in the main checkout gets
+# one here too: the ROOT one, plus NESTED ones (webchat/, bot-shared/, satellite packages
+# …) discovered next to a git-TRACKED package.json, up to $WORKTREE_SETUP_NM_DEPTH levels
+# deep (default 4 — node_modules at <a>/<b>/<c>/node_modules), skipping .git,
+# node_modules-inside-node_modules, vendor/ and .claude/worktrees/. A multi-package repo
+# that only got its root linked fails in the worktree on every test that imports a nested
+# package's dependencies — measured on a real repo: 8 test files red, green in the main
+# checkout.
+#
+# How it's shared: a MIRROR — a real directory in the worktree holding one symlink per
+# entry of the main checkout's node_modules — not a symlink of the whole directory.
+#   - Relative entries are workspace/`file:` links (`bot-shared -> ../../bot-shared`). A
+#     whole-directory symlink makes them resolve through the MAIN checkout's real path, so
+#     the worktree silently loads the main checkout's copy of its own workspace package
+#     (and vi.mock of the worktree's path never matches — measured). The mirror copies
+#     them VERBATIM, so they resolve inside this worktree. Such a package's gitignored
+#     build output (dist/) then has to exist in the worktree — see the project hook below.
+#   - Every other entry points at the main checkout's absolute path (@scope directories
+#     are mirrored one level down, for scoped workspace links).
+#   - Dot-entries are NOT mirrored, except .bin and .pnpm (pnpm's store, which its
+#     top-level links point into): they're where tools WRITE (vite's .vite-temp/.vite on
+#     every build, .cache, npm's .package-lock.json), and a link would carry that write
+#     into the main checkout. In the worktree they get created fresh, privately.
+#   A mirror carries a marker file ($MIRROR_MARK); a re-run adds entries the main
+#   checkout gained since and never overwrites or removes anything. A worktree set up by
+#   an older version of this script (whole-directory symlink) is left as is, with a
+#   warning if that directory holds workspace links.
+# A node_modules that is itself a symlink in the main checkout (e.g. a tracked
+# `pkg/node_modules -> ../node_modules`) is project-managed: recreated verbatim if the
+# worktree lacks it, otherwise left alone.
 # ==========================================================================
 
-MAIN_NM="$MAIN_WORKTREE/node_modules"
-TARGET_NM="$TARGET/node_modules"
+MIRROR_MARK=".worktree-setup-mirror"
+NM_DEPTH="${WORKTREE_SETUP_NM_DEPTH:-4}"
+case "$NM_DEPTH" in ''|*[!0-9]*) _die "WORKTREE_SETUP_NM_DEPTH must be a non-negative integer, got '$NM_DEPTH'" ;; esac
+NM_LINKED=0
 
 # ABI guard: process.versions.modules resolved AS IF you were sitting in each directory —
 # a worktree may pin its own Node version via .nvmrc, so "which node runs here" can
@@ -263,73 +303,187 @@ _node_abi() {  # _node_abi <dir>
   )
 }
 
-if [ "$MAIN_IS_BARE" -eq 1 ]; then
-  _info "main checkout is a BARE repository (no working tree) — no node_modules concept there. Skipping Node setup."
-elif [ -d "$MAIN_NM" ]; then
-  MAIN_INFO=$(_node_abi "$MAIN_WORKTREE")
-  MAIN_ABI=$(printf '%s\n' "$MAIN_INFO" | sed -n 1p)
-  MAIN_NVM_STATUS=$(printf '%s\n' "$MAIN_INFO" | sed -n 2p)
-  TARGET_INFO=$(_node_abi "$TARGET")
-  TARGET_ABI=$(printf '%s\n' "$TARGET_INFO" | sed -n 1p)
-  TARGET_NVM_STATUS=$(printf '%s\n' "$TARGET_INFO" | sed -n 2p)
+# Does node_modules <dir> hold workspace links — RELATIVE symlinks among its top-level
+# entries or inside an @scope directory? (.bin is excluded: its relative links point at
+# sibling packages inside node_modules, which resolve correctly either way.)
+_has_relative_links() {  # _has_relative_links <dir>
+  find "$1" -mindepth 1 -maxdepth 2 \( -path "$1/*/*" ! -path "$1/@*/*" \) -prune \
+    -o -type l -lname '[!/]*' -print -quit 2>/dev/null | grep -q .
+}
 
-  BLOCK_LINK=0
-  if [ "$MAIN_NVM_STATUS" = "failed" ] || [ "$TARGET_NVM_STATUS" = "failed" ]; then
+# Fill real directory <dst> with one symlink per entry of <src> (see header). Never
+# overwrites an existing entry. Prints the number of verbatim relative links it created.
+_mirror_entries() {  # _mirror_entries <src-dir> <dst-dir>
+  local src="$1" dst="$2" e name lt n=0 sub abs=()
+  while IFS= read -r -d '' e; do
+    name=${e##*/}
+    case "$name" in .bin|.pnpm) ;; .*) continue ;; esac
+    if [ -e "$dst/$name" ] || [ -L "$dst/$name" ]; then
+      # An @scope directory this script made earlier: descend, so a re-run still links the
+      # scoped packages the main checkout gained since. Anything else: never overwrite.
+      if [ "${name#@}" != "$name" ] && [ -d "$dst/$name" ] && [ ! -L "$dst/$name" ] \
+         && [ ! -L "$e" ] && [ -d "$e" ]; then
+        sub=$(_mirror_entries "$e" "$dst/$name") || return 1
+        n=$((n + sub))
+      fi
+      continue
+    fi
+    if [ -L "$e" ] && lt=$(readlink -- "$e") && [ "${lt#/}" = "$lt" ]; then
+      ln -s -- "$lt" "$dst/$name" || return 1
+      n=$((n + 1))
+      [ -e "$dst/$name" ] || _warn "${dst#"$TARGET"/}/$name -> $lt does not resolve in this worktree (the package is missing on this branch?)"
+    elif [ ! -L "$e" ] && [ -d "$e" ] && [ "${name#@}" != "$name" ]; then
+      mkdir -- "$dst/$name" || return 1
+      sub=$(_mirror_entries "$e" "$dst/$name") || return 1
+      n=$((n + sub))
+    else
+      abs+=("$e")   # linked in one batch below: one ln per entry costs seconds on a big tree
+    fi
+  done < <(find "$src" -mindepth 1 -maxdepth 1 -print0 2>/dev/null)
+  if [ "${#abs[@]}" -gt 0 ]; then ln -s -- "${abs[@]}" "$dst/" || return 1; fi
+  echo "$n"
+}
+
+# Share one package directory's node_modules. <rel> is relative to the repo root, "" = root.
+_setup_node_modules() {  # _setup_node_modules <rel>
+  local rel="$1" main_pkg target_pkg main_nm target_nm label lt n
+  main_pkg="$MAIN_WORKTREE${rel:+/$rel}"
+  target_pkg="$TARGET${rel:+/$rel}"
+  main_nm="$main_pkg/node_modules"
+  target_nm="$target_pkg/node_modules"
+  label="${rel:+$rel/}node_modules"
+
+  # The package dir must exist in THIS worktree (the branch may lack it) and really live
+  # inside it (a branch can symlink a package dir into main): else nothing to do here.
+  if [ -n "$rel" ]; then
+    [ -d "$target_pkg" ] || { _info "$label: '$rel' does not exist in this worktree — skipping."; return 0; }
+    local real_pkg real_root
+    real_pkg=$(cd -P "$target_pkg" 2>/dev/null && pwd -P) || return 0
+    real_root=$(cd -P "$TARGET" 2>/dev/null && pwd -P) || return 0
+    case "$real_pkg/" in "$real_root"/*) ;; *) _warn "$label: '$rel' resolves outside this worktree ($real_pkg) — skipping."; return 0 ;; esac
+  fi
+
+  if [ -L "$main_nm" ]; then
+    if [ -e "$target_nm" ] || [ -L "$target_nm" ]; then
+      _info "$label: project-managed symlink, already present — nothing to do."
+    else
+      lt=$(readlink -- "$main_nm") || { _warn "$label: cannot read the main checkout's symlink — skipping."; return 0; }
+      ln -s -- "$lt" "$target_nm" || _die "failed to symlink '$target_nm' -> '$lt'" 3
+      _info "$label: recreated the main checkout's symlink -> $lt"
+    fi
+    return 0
+  fi
+  [ -d "$target_pkg" ] || { _info "$label: '$rel' does not exist in this worktree — skipping."; return 0; }
+
+  # ABI guard: process.versions.modules resolved AS IF you were sitting in each package
+  # directory (a .nvmrc there wins).
+  local main_info main_abi main_nvm target_info target_abi target_nvm block=0
+  main_info=$(_node_abi "$main_pkg")
+  main_abi=$(printf '%s\n' "$main_info" | sed -n 1p)
+  main_nvm=$(printf '%s\n' "$main_info" | sed -n 2p)
+  target_info=$(_node_abi "$target_pkg")
+  target_abi=$(printf '%s\n' "$target_info" | sed -n 1p)
+  target_nvm=$(printf '%s\n' "$target_info" | sed -n 2p)
+
+  if [ "$main_nvm" = "failed" ] || [ "$target_nvm" = "failed" ]; then
     # A `.nvmrc` requested a version `nvm use` couldn't switch to (not installed). Letting
     # this fall through silently (the old `|| true`) meant BOTH sides fell back to
     # whatever `node` happened to already be active, so they'd often report the SAME ABI
     # and the mismatch guard below would never fire — a no-op in exactly the scenario it
     # exists to catch. Treat it as a known mismatch on its own, before comparing ABIs.
-    BLOCK_LINK=1
-    _warn "a .nvmrc pins a Node version that 'nvm use' could not switch to (main checkout: \
-$MAIN_NVM_STATUS, this worktree: $TARGET_NVM_STATUS) — a KNOWN pinned-version mismatch, \
-not a guess. Refusing to symlink node_modules: run 'nvm install <version-in-.nvmrc>' \
-first, or 'npm ci' inside this worktree to get its own isolated, correctly-built \
-node_modules."
-  elif [ -n "$MAIN_ABI" ] && [ -n "$TARGET_ABI" ] && [ "$MAIN_ABI" != "$TARGET_ABI" ]; then
-    BLOCK_LINK=1
-    _warn "Node ABI mismatch: this worktree resolves to process.versions.modules=$TARGET_ABI, \
-the main checkout resolves to $MAIN_ABI. The shared node_modules contains native addons \
+    block=1
+    _warn "$label: a .nvmrc pins a Node version that 'nvm use' could not switch to (main checkout: \
+$main_nvm, this worktree: $target_nvm) — a KNOWN pinned-version mismatch, \
+not a guess. Refusing to share node_modules: run 'nvm install <version-in-.nvmrc>' \
+first, or 'npm ci' inside this worktree's package directory to get its own isolated, \
+correctly-built node_modules."
+  elif [ -n "$main_abi" ] && [ -n "$target_abi" ] && [ "$main_abi" != "$target_abi" ]; then
+    block=1
+    _warn "$label: Node ABI mismatch: this worktree resolves to process.versions.modules=$target_abi, \
+the main checkout resolves to $main_abi. The shared node_modules contains native addons \
 (e.g. better-sqlite3) built for the main checkout's ABI — they will NOT load under a \
-different one. Do NOT symlink, and do NOT 'npm rebuild' the SHARED node_modules (that \
+different one. Do NOT share it, and do NOT 'npm rebuild' the SHARED node_modules (that \
 would break it for the main checkout / the live service). Instead run 'npm ci' inside \
 THIS worktree to get its own isolated, correctly-built node_modules."
-  elif [ -z "$MAIN_ABI" ] || [ -z "$TARGET_ABI" ]; then
+  elif [ -z "$main_abi" ] || [ -z "$target_abi" ]; then
     # Could not resolve an ABI on one or both sides for a reason OTHER than a failed
     # .nvmrc switch (no node on PATH at all, no nvm installed, etc). Warn but don't
     # block: if there's no working Node here, there's nothing that could load a
     # mismatched native addon in the first place, so refusing to link would only get in
     # the way with no safety benefit.
-    _warn "could not determine Node ABI for comparison (main checkout: '${MAIN_ABI:-<unresolved>}', \
-this worktree: '${TARGET_ABI:-<unresolved>}') — no working 'node' on PATH, or nvm not \
-installed. Linking node_modules anyway; double-check manually once Node is set up here."
+    _warn "$label: could not determine Node ABI for comparison (main checkout: '${main_abi:-<unresolved>}', \
+this worktree: '${target_abi:-<unresolved>}') — no working 'node' on PATH, or nvm not \
+installed. Sharing node_modules anyway; double-check manually once Node is set up here."
   fi
 
-  if [ -L "$TARGET_NM" ]; then
-    LINK_TARGET=$(_realpath "$TARGET_NM")
-    MAIN_NM_REAL=$(_realpath "$MAIN_NM")
-    if [ -n "$LINK_TARGET" ] && [ "$LINK_TARGET" = "$MAIN_NM_REAL" ]; then
-      _info "node_modules: already symlinked to the main checkout — nothing to do."
+  if [ -L "$target_nm" ]; then
+    local link_target main_nm_real
+    link_target=$(_realpath "$target_nm")
+    main_nm_real=$(_realpath "$main_nm")
+    if [ -n "$link_target" ] && [ "$link_target" = "$main_nm_real" ]; then
+      if _has_relative_links "$main_nm"; then
+        _warn "$label: symlinked to the main checkout's whole directory, which holds workspace \
+links — they resolve to the MAIN checkout's packages, not this worktree's. To fix: \
+rm '$target_nm' and re-run this script (it will build a mirror instead)."
+      else
+        _info "$label: already symlinked to the main checkout — nothing to do."
+      fi
     else
-      _warn "node_modules is a symlink but points to '${LINK_TARGET:-<broken>}', not the \
-main checkout's node_modules ('$MAIN_NM_REAL'). Leaving it alone — remove it yourself if \
+      _warn "$label is a symlink but points to '${link_target:-<broken>}', not the \
+main checkout's node_modules ('$main_nm_real'). Leaving it alone — remove it yourself if \
 this is stale."
     fi
-  elif [ -e "$TARGET_NM" ]; then
-    _warn "node_modules already exists in this worktree as a real directory (not a \
-symlink) — leaving it untouched. If you want the shared symlink instead, remove it \
-manually first: rm -rf '$TARGET_NM'"
-  elif [ "$BLOCK_LINK" -eq 1 ]; then
-    _info "node_modules: NOT linked (see warning above) — set up this worktree's own copy instead."
+  elif [ -d "$target_nm" ] && [ -f "$target_nm/$MIRROR_MARK" ]; then
+    _mirror_entries "$main_nm" "$target_nm" >/dev/null \
+      || _die "failed to refresh the mirror '$target_nm'" 3
+    _info "$label: mirror already present — added any entries the main checkout gained."
+  elif [ -e "$target_nm" ]; then
+    _warn "$label already exists in this worktree as a real directory (not a \
+symlink or a mirror made by this script) — leaving it untouched. If you want the shared \
+one instead, remove it manually first: rm -rf '$target_nm'"
+  elif [ "$block" -eq 1 ]; then
+    _info "$label: NOT shared (see warning above) — set up this worktree's own copy instead."
   else
-    ln -s "$MAIN_NM" "$TARGET_NM" || _die "failed to symlink '$TARGET_NM' -> '$MAIN_NM'" 3
-    _info "node_modules: symlinked -> $MAIN_NM"
+    mkdir -- "$target_nm" || _die "failed to create '$target_nm'" 3
+    printf '%s\n' "$main_nm" > "$target_nm/$MIRROR_MARK" || _die "failed to write '$target_nm/$MIRROR_MARK'" 3
+    n=$(_mirror_entries "$main_nm" "$target_nm") || _die "failed to mirror '$main_nm' into '$target_nm'" 3
+    _info "$label: mirrored from $main_nm ($n workspace link(s) resolve inside this worktree)"
+    NM_LINKED=1
+  fi
+}
+
+# Nested package directories that have a node_modules in the main checkout, one relative
+# path per NUL-terminated record. Only a git-TRACKED package.json qualifies: that keeps out
+# untracked side projects, nested repos and other worktrees living under the main checkout.
+_discover_nested() {
+  local nm rel
+  while IFS= read -r -d '' nm; do
+    rel=${nm#"$MAIN_WORKTREE"/}
+    rel=${rel%/node_modules}
+    [ "$rel" != "node_modules" ] || continue
+    git -C "$MAIN_WORKTREE" ls-files --error-unmatch -- "$rel/package.json" >/dev/null 2>&1 || continue
+    printf '%s\0' "$rel"
+  done < <(find "$MAIN_WORKTREE" -mindepth 1 -maxdepth "$NM_DEPTH" \
+             \( -name .git -o -name vendor -o -path "$MAIN_WORKTREE/.claude/worktrees" \) -prune \
+             -o -name node_modules \( -type d -o -type l \) -prune -print0 2>/dev/null | sort -z)
+}
+
+if [ "$MAIN_IS_BARE" -eq 1 ]; then
+  _info "main checkout is a BARE repository (no working tree) — no node_modules concept there. Skipping Node setup."
+else
+  if [ -e "$MAIN_WORKTREE/node_modules" ]; then
+    _setup_node_modules ""
+  else
+    _info "node_modules: main checkout has none at the root."
+  fi
+  while IFS= read -r -d '' rel; do
+    _setup_node_modules "$rel"
+  done < <(_discover_nested)
+  if [ "$NM_LINKED" -eq 1 ]; then
     _warn "npm install/npm ci run from THIS worktree would mutate the SHARED node_modules \
 that the main checkout (and any live service running from it) depends on. Only run \
 'npm install'/'npm ci' from the main checkout: $MAIN_WORKTREE"
   fi
-else
-  _info "node_modules: main checkout has none — nothing to link."
 fi
 
 # ==========================================================================
@@ -388,5 +542,28 @@ _note_ecosystem Cargo.toml       "Rust"
 _note_ecosystem requirements.txt "Python (pip)"
 _note_ecosystem pyproject.toml   "Python (poetry/pip)"
 _note_ecosystem go.mod           "Go"
+
+# ==========================================================================
+# Project hook: an executable `.worktree-setup` at the worktree root, if present, runs
+# last, with cwd = the worktree root and WORKTREE_SETUP_MAIN / WORKTREE_SETUP_TARGET set to
+# the main checkout / this worktree. It's for what this script can't know generically —
+# typically building gitignored artifacts the tests load (a workspace package's dist/).
+# Those are NOT shared from the main checkout on purpose: they're built from sources this
+# branch may have changed. `.worktreeinclude` can't do it either: it only COPIES files and
+# only fires for `claude --worktree`. The hook is the worktree's own (branch) copy and runs
+# on EVERY invocation, so it must be idempotent; it must never write outside the worktree
+# (in particular not into the shared node_modules). Its failure fails this script (exit 3)
+# — a "ready" worktree whose tests then go red is the failure this hook exists to remove.
+# ==========================================================================
+HOOK="$TARGET/.worktree-setup"
+if [ -e "$HOOK" ] || [ -L "$HOOK" ]; then
+  [ -f "$HOOK" ] && [ -x "$HOOK" ] \
+    || _die "project hook '$HOOK' exists but is not an executable file — chmod +x it (or remove it). Worktree is NOT ready." 3
+  _info "running project hook: $HOOK"
+  ( cd "$TARGET" && WORKTREE_SETUP_MAIN="$MAIN_WORKTREE" WORKTREE_SETUP_TARGET="$TARGET" "$HOOK" )
+  HOOK_RC=$?
+  [ "$HOOK_RC" -eq 0 ] || _die "project hook '$HOOK' failed (exit $HOOK_RC). Worktree is NOT ready." 3
+  _info "project hook: ok"
+fi
 
 _info "done."

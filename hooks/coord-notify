@@ -17,7 +17,8 @@
 # is passed authoritatively as $1 from hooks.json — we never GUESS it (a wrong
 # hookEventName would be silently rejected by the SDK). Must be wired async:false: only a
 # synchronous hook's hookSpecificOutput.additionalContext is honored.
-[ "${CLAUDE_SUBTEAMS_MULTI_INSTANCE:-0}" = "1" ] || exit 0
+. "$(dirname "$0")/../scripts/lib-mode.sh" 2>/dev/null || mi_on() { return 1; }
+mi_on || exit 0
 command -v jq >/dev/null 2>&1 || exit 0
 
 COORD="${CLAUDE_PLUGIN_ROOT}/scripts/coord.sh"

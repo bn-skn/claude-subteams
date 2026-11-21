@@ -9,7 +9,8 @@ fi
 INPUT=$(cat)
 
 # Multi-instance heartbeat (opt-in): refresh this instance's liveness on each prompt.
-if [ "${CLAUDE_SUBTEAMS_MULTI_INSTANCE:-0}" = "1" ]; then
+. "$(dirname "$0")/../scripts/lib-mode.sh" 2>/dev/null || mi_on() { return 1; }
+if mi_on; then
   _hb_sid=$(printf '%s' "$INPUT" | jq -r '.session_id // empty' 2>/dev/null)
   # Detached: the hook is sync now, and coord.sh can wait on its flock — the
   # prompt must not. Output and stdin are cut so the CLI never waits on our pipes.

@@ -1,0 +1,18 @@
+#!/usr/bin/env bash
+# subteams-land — land a worktree branch on the target branch with the suites green on the landed tree.
+# Thin entry point; everything lives in scripts/land.sh (see its header).
+# The plugin root is resolved from this file's real path: bin scripts do not get
+# CLAUDE_PLUGIN_ROOT, and CLAUDE_PLUGIN_DATA may belong to another plugin (spike 0.2).
+unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR GIT_OBJECT_DIRECTORY CDPATH
+self="$0"
+if real=$(readlink -f "$self" 2>/dev/null) && [ -n "$real" ]; then
+  self="$real"
+else # old macOS without readlink -f
+  while [ -L "$self" ]; do
+    dir=$(cd -P "$(dirname "$self")" && pwd) || exit 1
+    self=$(readlink "$self") || exit 1
+    case "$self" in /*) ;; *) self="$dir/$self" ;; esac
+  done
+fi
+root=$(cd -P "$(dirname "$self")/.." && pwd) || { echo "[subteams-land] cannot resolve the plugin root" >&2; exit 1; }
+exec bash "$root/scripts/land.sh" "$@"

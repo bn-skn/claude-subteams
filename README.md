@@ -161,7 +161,7 @@ Before a commit the model, following `using-subteams` §6.7, runs the project's 
 
 **Installs itself**
 
-- `subteams-tests` and `subteams-browser` — on the Bash PATH from the plugin's `bin/`, for the main window and subagents alike.
+- `subteams-tests`, `subteams-browser` and `subteams-land` (multi-instance landing, 1.51.0) — on the Bash PATH from the plugin's `bin/`, for the main window and subagents alike.
 - agent-browser 0.43.0 — on first use of `subteams-browser`, from the plugin's lock file (`npm ci --ignore-scripts`, sha512 checked) into `~/.cache/claude-subteams/agent-browser/0.43.0/` (~40 MB). Needs Node/npm. Never upgraded except by a plugin release; older cached versions are pruned. The first call runs a network `npm ci` even when agent-browser 0.43.0 is already on PATH (PATH is the fallback); a failed install is retried after 10 min or by `subteams-browser setup`.
 
 **Per project**
@@ -263,7 +263,7 @@ All 59 skills (auto-loaded on demand by description match; `using-subteams` load
 | ops | `i18n-localization` | Internationalization, translation workflows, and locale-specific formatting. |
 | research | `live-research` | Fetch current library/API docs before coding against fast-moving SDKs (`/research`, `/whatsnew`). |
 | cross-model | `cross-review` | GPT (Codex) + Claude critics in parallel, plus the Gemini lane when agy is available, to break model-monoculture blind spots (`/cross-review`, `/rescue`); a missing lane is skipped and named — Claude-only when both Codex and agy are down. |
-| coordination | `multi-instance` | Opt-in coordination for several Claude Code instances on one repo: claim before edit, `commit-lock` for commits/merges, `gate-lock` to serialize heavy gates, mailbox + auto-notify, soft cap of 5. Owns the Merge Protocol (§7) for landing a worktree branch on `main`. Portable (file-based, not agent-teams). `CLAUDE_SUBTEAMS_MULTI_INSTANCE=1`. |
+| coordination | `multi-instance` | Opt-in coordination for several Claude Code instances on one repo. `=1` = worktree mode (1.51.0): one worktree per instance (`claude -w`), no claims, branches land on `main` with **`subteams-land`** (suites on the exact tree under `gate-lock`, fast-forward under `commit-lock`); `=claims` = shared tree, claim before edit. `commit-lock`, `gate-lock`, mailbox + auto-notify, soft cap of 5. Portable (file-based, not agent-teams). |
 
 ## Agents
 
@@ -306,7 +306,7 @@ Every agent below carries a built-in honesty invariant right after "Who You Are"
 | `Stop` | `session-end-reminder` | **Advisory** documentation reminder, fired **at most once per undocumented changeset** (marker keyed on `session_id` stores the reminded file set; re-fires only for new undocumented files after a cooldown, default 45 min via `CLAUDE_SUBTEAMS_DOC_REMIND_COOLDOWN_MIN`). Detects unstaged code changes without `*.md` updates and delivers a hybrid, never-blocking notice: a framed advisory to the model via `additionalContext` ("not a task — surface to the user") + one `systemMessage` line to the operator. Escalates the advisory wording on breaking signals (file deletions, schema/migration files) — see the `doc-quality-gate` skill. Escape hatch: `CLAUDE_SUBTEAMS_SKIP_DOC_CHECK=1`. See [ADR-009](docs/adr/009-session-end-hybrid-advisory.md) and "Configuration" below. |
 | `UserPromptSubmit` | `user-prompt-check` | Scope hint (development / agentic work) as `additionalContext`. |
 
-When `CLAUDE_SUBTEAMS_MULTI_INSTANCE=1` (see the `multi-instance` skill), additional **opt-in** hooks run — zero effect when unset: `session-start` also registers the instance + injects the roster; `user-prompt-check` / `post-edit-check` also refresh the liveness heartbeat; `coord-notify` (on `UserPromptSubmit` **and** `PostToolUse`) injects a count of unread peer mailbox messages; `coord-session-end` (on `SessionEnd`) deregisters the instance and releases its claims.
+When `CLAUDE_SUBTEAMS_MULTI_INSTANCE=1` (see the `multi-instance` skill), additional **opt-in** hooks run — zero effect when unset: `session-start` also registers the instance + injects the roster; `user-prompt-check` / `post-edit-check` also refresh the liveness heartbeat; `coord-notify` (on `UserPromptSubmit` **and** `PostToolUse`) injects a count of unread peer mailbox messages; `coord-session-end` (on `SessionEnd`) deregisters the instance and releases its claims. In worktree mode `worktree-guard` (`PreToolUse` on `Edit|Write|MultiEdit|NotebookEdit`) is the one blocking multi-instance hook: with ≥2 live instances, editing a file in the MAIN checkout is warned once, then denied (exempt: `CLAUDE_SUBTEAMS_MAIN_OWNER=1`, git-ignored paths, `.git/`; fails open; does not catch Bash writes).
 
 ## Configuration
 
@@ -316,7 +316,8 @@ When `CLAUDE_SUBTEAMS_MULTI_INSTANCE=1` (see the `multi-instance` skill), additi
 |---|---|---|
 | `CLAUDE_SUBTEAMS_SKIP_DOC_CHECK` | Set to `1` to silence the Stop hook's documentation advisory entirely. Use for scratch / experimental work where doc updates are deliberately deferred, or in CI / batch contexts where the cycle does not apply. | unset (advisory active) |
 | `CLAUDE_SUBTEAMS_DOC_REMIND_COOLDOWN_MIN` | Minimum age (minutes, positive integer) of the doc-advisory marker before new undocumented files may trigger a re-fire within the same session. Invalid values fall back to the default. | 45 |
-| `CLAUDE_SUBTEAMS_MULTI_INSTANCE` | Set to `1` to enable multi-instance coordination (registry, file claims, locks, mailbox). Unset means the whole subsystem is a no-op — `coord.sh` exits 0 without output and the opt-in hooks do nothing. | unset (off) |
+| `CLAUDE_SUBTEAMS_MULTI_INSTANCE` | `1` = worktree mode in a git repo (own worktree per instance, no claims, `subteams-land`; falls back to claims if worktrees are impossible); `claims` = the pre-1.51 shared-tree mode (claims mandatory) — **`=1` meant claims before 1.51.0**. Unset / `0` / `off` means the whole subsystem is a no-op — `coord.sh` exits 0 without output and the opt-in hooks do nothing. | unset (off) |
+| `CLAUDE_SUBTEAMS_MAIN_OWNER` | Set to `1` in the environment of a service that lives in the main checkout (e.g. a bot): `worktree-guard` then never denies its edits there. Default unset. | unset |
 | `CLAUDE_SUBTEAMS_MAX_INSTANCES` | Soft cap on simultaneously live instances. Exceeding it **never blocks registration** — an already-running session cannot be un-started, and an unregistered instance would hold no claims and sit off the roster, which is the exact failure the substrate exists to prevent. It registers, warns loudly, and returns **exit 6; callers MUST treat 6 as success** (only exit 8 means registration itself failed). Non-numeric values warn and fall back to the default. | 5 |
 | `CLAUDE_SUBTEAMS_HEARTBEAT_TTL` | Liveness fallback (seconds) for harnesses where the real `claude` pid cannot be resolved. With a trusted pid, liveness is authoritative via `kill -0` and this is unused. | 1800 |
 | `CLAUDE_SUBTEAMS_SKIP_TEST_GATE` | Set to `1` to let the commit gate pass without suite runs and agent checks in a project with a test contract. Yours to set: the hook reads the environment Claude Code was started from, so the model cannot set it inline in a command. | unset (gate active) |

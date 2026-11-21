@@ -56,6 +56,7 @@ Code review is the last line of defense before code reaches production. This ski
 | 2.7 | **Dead code** | Unreachable branches. Unused imports. Functions defined but never called. |
 | 2.8 | **Edge cases** | Empty collections, single element, maximum size. First/last element behavior. |
 | 2.9 | **Data consistency** | Transactions wrap related writes. Partial failure leaves consistent state. |
+| 2.10 | **Test weakening** | Run `bash "$CLAUDE_PLUGIN_ROOT/scripts/check-test-weakening.sh" <base> <tip>` (exit 1 = findings: skipped/deleted tests, fewer assertions, suppressions, `\|\| true` on a test command, a changed test contract). Each finding needs a stated reason (`Test-Change-Justified:`), or it is a defect. |
 
 ### 3. Performance
 

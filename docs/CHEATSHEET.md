@@ -3,7 +3,7 @@
 Quick reference for installing, updating, removing, and **repairing** the plugin from any machine.
 
 - **Repo:** `bn-skn/claude-subteams` (public)
-- **Marketplace:** `articortex` · **Plugin:** `claude-subteams` · **Version:** 1.50.1 (see CHANGELOG for the latest)
+- **Marketplace:** `articortex` · **Plugin:** `claude-subteams` · **Version:** 1.51.0 (see CHANGELOG for the latest)
 - **Contents:** 20 agents, 59 skills, 11 hooks
 
 ---
@@ -142,7 +142,7 @@ Needs the Codex CLI on a machine **without a Russia IP block** (`codex login` �
 
 ## Multi-instance (several Claude Code sessions, one repo)
 
-Opt-in — nothing below does anything unless `CLAUDE_SUBTEAMS_MULTI_INSTANCE=1`.
+Opt-in — nothing below does anything unless `CLAUDE_SUBTEAMS_MULTI_INSTANCE` is set. `=1` = **worktree mode** (each instance in its own worktree, no claims; git repo with a HEAD); `=claims` = the 1.50 shared-tree mode (claims below are needed only there). Before 1.51.0 `=1` meant claims.
 Full protocol: the `multi-instance` skill. `CO=${CLAUDE_PLUGIN_ROOT}/scripts/coord.sh`.
 
 ```bash
@@ -172,15 +172,28 @@ gate cannot resolve `$CO` set in an earlier command — on the commit line write
 `CO=/abs/…/coord.sh` earlier on the same line. A compound gate still needs `bash -c '…'` — `gate-lock -- a && b` runs
 only `a` under the lock.
 
-Landing a branch from a worktree: **`multi-instance` §7**. The merge runs **in the main
-checkout**, not the worktree — run it from the worktree and `git merge` prints
-`Already up to date.` and exits 0 having done nothing.
+Landing a branch (worktree mode), from your clean worktree: **`subteams-land`** (`multi-instance` §7).
 
-Worktrees: `claude -w <name>` creates `.claude/worktrees/<name>/` on branch `worktree-<name>`
+```bash
+subteams-land                          # rebase → suites under gate-lock on the exact tree → ff main under commit-lock
+subteams-land --justify "<reason>"     # accept test-weakening findings (otherwise exit 14)
+subteams-land --into <branch> | --timeout N | --prune --dry-run
+```
+
+Exit: `0` landed · `10` rebase conflict (resolve in your worktree, `git rebase --continue`, rerun) · `11` target
+kept moving (5 tries) · `12` suites red / nothing to check · `13` ff refused (main checkout not on target, staged
+changes, git op in progress) · `14` test weakening / contract change unjustified · `15` agent receipts missing ·
+`16` preflight · `75` gate-lock timeout. Main only ever gets a tested tree. A service living in the main checkout
+(a bot): `CLAUDE_SUBTEAMS_MAIN_OWNER=1`, else `worktree-guard` denies its edits once a peer is live (Bash writes are
+not caught). Claims mode lands by hand: §7.5.
+
+Worktrees: `claude -w <name> [--tmux]` creates `.claude/worktrees/<name>/` on branch `worktree-<name>`
 and copies gitignored files listed in `.worktreeinclude` (a Claude Code feature — a manual
-`git worktree add` copies nothing). Then `scripts/worktree-setup.sh` shares the main
-checkout's `node_modules` by symlink — **never `npm install` from a worktree**. Teardown of a
-native worktree needs `git worktree unlock` first (the lock outlives the session).
+`git worktree add` copies nothing). Then `scripts/worktree-setup.sh` mirrors the main
+checkout's `node_modules` (root and nested) and runs the project's optional `.worktree-setup` hook
+(builds gitignored artifacts; runs branch code) — **never `npm install` from a worktree**. Teardown of a
+native worktree needs `git worktree unlock` first (the lock outlives the session); `subteams-land` never
+removes one.
 
 Caps and knobs: `CLAUDE_SUBTEAMS_MAX_INSTANCES` (default 5 — over-cap **warns**, exit 6, and
 still registers), `CLAUDE_SUBTEAMS_HEARTBEAT_TTL` (1800s), `CLAUDE_SUBTEAMS_COORD_HOME`.

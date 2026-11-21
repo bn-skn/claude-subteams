@@ -1054,7 +1054,8 @@ coord_set() { # <owner> <pid> <trusted>
 rm -f "$CD/claims.json"; tg "$R" 'git commit -m x'
 check "KEY r3i unclaimed: deny names the file, says add/revert, no stash advice" "2:1:1:0" \
   "$RC:$(has 'src/lib/y.ts has changes that are not in this commit' "$ERR"):$(has 'add it to this commit, or revert/finish that edit, then re-run' "$ERR"):$(has 'stash' "$ERR")"
-CLAUDE_SUBTEAMS_MULTI_INSTANCE=1 tg "$R" 'git commit -m x'; check "r3i with multi-instance on, the deny adds the claim hint" 1 "$(has 'have it claim the file' "$ERR")"
+CLAUDE_SUBTEAMS_MULTI_INSTANCE=claims tg "$R" 'git commit -m x'; check "r3i with multi-instance=claims, the deny adds the claim hint" 1 "$(has 'have it claim the file' "$ERR")"
+CLAUDE_SUBTEAMS_MULTI_INSTANCE=1 tg "$R" 'git commit -m x'; check "r3i with multi-instance=1 (worktree mode), the deny says worktree + subteams-land, no claim hint" "1:0" "$(has 'subteams-land' "$ERR"):$(has 'have it claim the file' "$ERR")"
 coord_set peer1 $$ true; tg "$R" 'git commit -m x'
 check "KEY r3i claimed by another LIVE instance -> allow + warning naming file and instance" "0:1" \
   "$RC:$(printf '%s' "$OUT" | jq -r .systemMessage | grep -c 'suite ran with src/lib/y.ts modified by instance peer1; not part of this commit')"
@@ -1676,6 +1677,95 @@ check "all timeouts are seconds (<= 120)" 0 "$(jq '[.. | objects | select(has("t
 check "SubagentStop registered for subagent-rails" 1 "$(jq '[.hooks.SubagentStop[]?.hooks[]? | select(.command|test("subagent-rails SubagentStop"))] | length' "$HOOKS/hooks.json")"
 check "B7 subagent-rails Start/Stop timeouts are 20 s" "20:20" "$(jq -r '[.hooks.SubagentStart[].hooks[] | select(.command|test("subagent-rails"))][0].timeout' "$HOOKS/hooks.json"):$(jq -r '[.hooks.SubagentStop[].hooks[] | select(.command|test("subagent-rails"))][0].timeout' "$HOOKS/hooks.json")"
 fi   # sec hooksjson
+
+# ============================================================== 1.51 worktree-guard (R7)
+if sec guard; then
+echo "--- guard: main-checkout guard (hooks/worktree-guard)"
+GCH="$TMP/gcoord"; GM="$TMP/gmain"
+rm -rf "$GM" "$GCH"; mkdir -p "$GM" && git -C "$GM" init -q -b main
+printf 'a\n' > "$GM/a.txt"; printf 'ign.txt\n' > "$GM/.gitignore"; printf 'i\n' > "$GM/ign.txt"
+git -C "$GM" add a.txt .gitignore && git -C "$GM" commit -q -m base
+git -C "$GM" worktree add -q -b g-lw "$TMP/glinked" >/dev/null 2>&1
+mkdir -p "$GM/.claude/worktrees" && git -C "$GM" worktree add -q -b g-nest "$GM/.claude/worktrees/x" >/dev/null 2>&1
+ln -sfn "$GM" "$TMP/glink"
+GKEY=$(cd "$GM" && CLAUDE_SUBTEAMS_COORD_HOME="$GCH" CLAUDE_SUBTEAMS_MULTI_INSTANCE=1 bash "$DIR/scripts/coord.sh" repokey 2>/dev/null | sed 's/^[^(]*(\(.*\))$/\1/')
+g_live() { # <n> — n live instances in the coord ledger of $GM
+  mkdir -p "$GKEY"; local now; now=$(date +%s)
+  jq -nc --argjson n "$1" --argjson p "$$" --argjson now "$now" --arg w "$GM" \
+    '[range(0;$n)|{key:"p\(.)",value:{pid:$p,pid_trusted:true,worktree:$w,heartbeat:$now}}]|from_entries' > "$GKEY/instances.json"
+}
+g_json() { # <sid> <tool> <field> <cwd> <path>
+  jq -nc --arg s "$1" --arg t "$2" --arg f "$3" --arg c "$4" --arg p "$5" '{session_id:$s,hook_event_name:"PreToolUse",cwd:$c,tool_name:$t,tool_input:{($f):$p}}'
+}
+g_run() { # <hookdir> <sid> <cwd> <tool> <field> <path> [env...] -> RC/OUT/ERR
+  local hd="$1" sid="$2" cwd="$3" tool="$4" fld="$5" path="$6"; shift 6
+  (cd "$cwd" && g_json "$sid" "$tool" "$fld" "$cwd" "$path" | env CLAUDE_SUBTEAMS_COORD_HOME="$GCH" CLAUDE_SUBTEAMS_MULTI_INSTANCE=1 "$@" bash "$hd/worktree-guard") >"$TMP/out" 2>"$TMP/err"
+  RC=$?; OUT=$(cat "$TMP/out"); ERR=$(cat "$TMP/err")
+}
+g_live 2; check "guard setup: coord count = 2" 2 "$(cd "$GM" && CLAUDE_SUBTEAMS_COORD_HOME="$GCH" CLAUDE_SUBTEAMS_MULTI_INSTANCE=1 bash "$DIR/scripts/coord.sh" count)"
+g_sig() { # <hookdir> <tag> -> rc signature of the file-path-vs-cwd scenarios (fresh sessions)
+  local hd="$1" t="$2" o=""
+  g_run "$hd" "${t}1" "$GM" Edit file_path "$TMP/glinked/a.txt";                 o+="$RC"   # main cwd, file in linked wt
+  g_run "$hd" "${t}2" "$GM" Edit file_path "$GM/.claude/worktrees/x/a.txt";      o+="$RC"   # main cwd, file in nested wt
+  g_run "$hd" "${t}3" "$TMP/glinked" Edit file_path "$GM/a.txt";                 o+="$RC"   # wt cwd, file in main (1st: warn)
+  g_run "$hd" "${t}3" "$TMP/glinked" Edit file_path "$GM/a.txt";                 o+="$RC"   # (2nd: deny)
+  printf '%s' "$o"
+}
+G_REAL=$(g_sig "$HOOKS" gR); check "guard: sig (linked allow, nested allow, main-by-abs-path from wt: warn then deny)" "0002" "$G_REAL"
+# 2 live, edit in main: warn then deny
+g_run "$HOOKS" gs1 "$GM" Edit file_path "$GM/a.txt"
+check "guard: first hit -> allow + additionalContext warning" "0:1" "$RC:$(printf '%s' "$OUT" | jq -r '.hookSpecificOutput.additionalContext // empty' | grep -c 'claude -w')"
+g_run "$HOOKS" gs1 "$GM" Edit file_path "$GM/a.txt"
+check "guard: second hit -> deny (rc 2) naming claude -w and git stash push --" "2:1:1:1" "$RC:$(has 'claude -w' "$ERR"):$(has 'git stash push --' "$ERR"):$(has 'Bash writes' "$ERR")"
+check "guard: advice never suggests a bare git stash (every 'git stash' is push -- or pop)" 0 "$(( $(printf '%s' "$ERR" | grep -o 'git stash' | wc -l) - $(printf '%s' "$ERR" | grep -oE 'git stash (push --|pop)' | wc -l) ))"
+g_run "$HOOKS" gs1 "$GM" Write file_path "$GM/new-file.txt"; check "guard: a new (not yet existing) file in main is also denied" 2 "$RC"
+g_run "$HOOKS" gs2 "$GM" Edit file_path "$GM/sub/dir/new.txt"; check "guard: file under a non-existing subdir of main -> first hit warns (rc 0)" 0 "$RC"
+# NotebookEdit
+g_run "$HOOKS" gnb "$GM" NotebookEdit notebook_path "$GM/n.ipynb"; check "guard: NotebookEdit notebook_path, first hit -> allow+warn" "0:1" "$RC:$(has 'worktree-guard' "$OUT")"
+g_run "$HOOKS" gnb "$GM" NotebookEdit notebook_path "$GM/n.ipynb"; check "guard: NotebookEdit notebook_path, second hit -> deny" 2 "$RC"
+g_run "$HOOKS" gnb2 "$GM" NotebookEdit notebook_path "$TMP/glinked/n.ipynb"; check "guard: NotebookEdit in a linked worktree -> allow silent" "0:" "$RC:$OUT"
+# symlink into main
+g_run "$HOOKS" gsl "$TMP" Edit file_path "$TMP/glink/a.txt"; g_run "$HOOKS" gsl "$TMP" Edit file_path "$TMP/glink/a.txt"
+check "guard: path through a symlink into main is treated as main (deny on 2nd)" 2 "$RC"
+# exemptions
+g_run "$HOOKS" ge1 "$GM" Edit file_path "$GM/ign.txt"; check "guard: git-ignored path -> allow silent" "0:" "$RC:$OUT"
+g_run "$HOOKS" ge2 "$GM" Edit file_path "$TMP/glinked/a.txt"; check "guard: file in a linked worktree -> allow silent" "0:" "$RC:$OUT"
+g_run "$HOOKS" ge3 "$GM" Edit file_path "$GM/.claude/worktrees/x/a.txt"; check "guard: worktree NESTED in main (.claude/worktrees/x, not ignored) -> allow silent" "0:" "$RC:$OUT"
+g_run "$HOOKS" ge4 "$GM" Edit file_path "$GM/a.txt" CLAUDE_SUBTEAMS_MAIN_OWNER=1; g_run "$HOOKS" ge4 "$GM" Edit file_path "$GM/a.txt" CLAUDE_SUBTEAMS_MAIN_OWNER=1
+check "guard: MAIN_OWNER=1 -> always allow, silent" "0:" "$RC:$OUT"
+for m in claims off 0; do
+  g_run "$HOOKS" "ge5$m" "$GM" Edit file_path "$GM/a.txt" CLAUDE_SUBTEAMS_MULTI_INSTANCE=$m; g_run "$HOOKS" "ge5$m" "$GM" Edit file_path "$GM/a.txt" CLAUDE_SUBTEAMS_MULTI_INSTANCE=$m
+  check "guard: mode $m -> allow silent (twice)" "0:" "$RC:$OUT"
+done
+g_run "$HOOKS" ge6 "$GM" Edit file_path "$GM/a.txt" CLAUDE_SUBTEAMS_MULTI_INSTANCE=; check "guard: flag unset -> allow silent" "0:" "$RC:$OUT"
+g_live 1; g_run "$HOOKS" ge7 "$GM" Edit file_path "$GM/a.txt"; g_run "$HOOKS" ge7 "$GM" Edit file_path "$GM/a.txt"; check "guard: 1 live instance -> silent allow (twice)" "0:" "$RC:$OUT"
+g_live 2; printf 'not json' > "$GKEY/instances.json"; g_run "$HOOKS" ge8 "$GM" Edit file_path "$GM/a.txt"; g_run "$HOOKS" ge8 "$GM" Edit file_path "$GM/a.txt"
+check "guard: unreadable coord state -> fail-open allow (by design)" "0:" "$RC:$OUT"
+g_live 2
+printf 'garbage{' | (cd "$GM" && CLAUDE_SUBTEAMS_COORD_HOME="$GCH" CLAUDE_SUBTEAMS_MULTI_INSTANCE=1 bash "$HOOKS/worktree-guard") >/dev/null 2>&1; check "guard: garbage stdin -> allow" 0 "$?"
+g_run "$HOOKS" "bad/sid" "$GM" Edit file_path "$GM/a.txt"; check "guard: unsafe session id -> allow (fail-open)" 0 "$RC"
+# mutation: keying by session cwd instead of file path must be caught
+mkdir -p "$TMP/gmut/hooks"; cp "$HOOKS/worktree-guard" "$TMP/gmut/hooks/"; ln -sfn "$DIR/scripts" "$TMP/gmut/scripts"
+sed -i 's|^T=\$(canon "\$TARGET")|T=$(canon "$CWD")|' "$TMP/gmut/hooks/worktree-guard"
+check "guard mutation: mutant file really differs" 1 "$(cmp -s "$HOOKS/worktree-guard" "$TMP/gmut/hooks/worktree-guard" && echo 0 || echo 1)"
+G_MUT=$(g_sig "$TMP/gmut/hooks" gM); check "guard mutation: cwd-keyed mutant gives a different signature (caught)" 1 "$([ "$G_MUT" != "$G_REAL" ] && echo 1 || echo 0)"
+# 1.51 review fixes: lock-free pre-read (a held ledger lock must not stall the hook) and .git/ allow.
+g_live 2
+( cd "$GM" && CLAUDE_SUBTEAMS_COORD_HOME="$GCH" CLAUDE_SUBTEAMS_MULTI_INSTANCE=1 bash "$DIR/scripts/coord.sh" count >/dev/null 2>&1 )  # ensure lock file exists
+( flock "$GKEY/lock" sleep 8 ) & G_LK=$!; sleep 0.5
+G_T0=$(date +%s%N); g_run "$HOOKS" glk "$GM" Edit file_path "$GM/a.txt"; G_MS=$(( ($(date +%s%N) - G_T0) / 1000000 ))
+# 2 live: the count itself is blocked by the lock, so the guard degrades to allow within timeout 2 — but fast.
+check "guard: ledger lock held 8 s -> allow (rc 0) in < 3 s" "0:1" "$RC:$([ "$G_MS" -lt 3000 ] && echo 1 || echo 0)"
+g_live 1
+G_T0=$(date +%s%N); g_run "$HOOKS" glk1 "$GM" Edit file_path "$GM/a.txt"; G_MS=$(( ($(date +%s%N) - G_T0) / 1000000 ))
+check "guard: lock held + 1 instance -> immediate allow (pre-read, < 1 s)" "0:1" "$RC:$([ "$G_MS" -lt 1000 ] && echo 1 || echo 0)"
+pkill -P "$G_LK" 2>/dev/null; kill "$G_LK" 2>/dev/null; wait "$G_LK" 2>/dev/null
+g_live 2
+g_run "$HOOKS" gdot "$GM" Edit file_path "$GM/.git/info/exclude"; g_run "$HOOKS" gdot "$GM" Edit file_path "$GM/.git/hooks/pre-commit"
+check "guard: path under .git/ -> allow silent (twice)" "0:" "$RC:$OUT"
+g_run "$HOOKS" gdot2 "$GM" Edit file_path "$GM/a.txt"; g_run "$HOOKS" gdot2 "$GM" Edit file_path "$GM/a.txt"
+check "guard: control, normal main file still denied on 2nd hit" 2 "$RC"
+fi   # sec guard
 
 echo
 if [ "$FAILS" -eq 0 ]; then echo "ALL PASS"; else echo "$FAILS FAILED"; fi

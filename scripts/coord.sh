@@ -79,7 +79,8 @@ _usage() { sed -n '/^# Usage:/,/^[^#]/{/^#/s/^# \{0,1\}//p}' "$0"; }
 case "${1:-}" in ""|help|-h|--help) _usage; exit 0;; esac
 
 # ---- Opt-in gate: the very first thing. Unset → no-op, exit clean. ----
-if [ "${CLAUDE_SUBTEAMS_MULTI_INSTANCE:-0}" != "1" ]; then
+. "$(dirname "${BASH_SOURCE[0]}")/lib-mode.sh" 2>/dev/null || mi_on() { return 1; }
+if ! mi_on; then
   exit 0
 fi
 

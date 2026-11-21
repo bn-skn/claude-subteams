@@ -651,7 +651,13 @@ tc_unstaged() {
 # never matches the commit).
 tc__unstaged_hint() {
   printf 'add it to this commit, or revert/finish that edit, then re-run'
-  [ "${CLAUDE_SUBTEAMS_MULTI_INSTANCE:-0}" = 1 ] && printf ' (if another instance owns it, have it claim the file: coord.sh claim --id <its id> <path>)'
+  local _m=off
+  # shellcheck disable=SC1091
+  . "$(dirname "${BASH_SOURCE[0]}")/lib-mode.sh" 2>/dev/null && _m=$(mi_mode 2>/dev/null)
+  case "$_m" in
+    claims) printf ' (if another instance owns it, have it claim the file: coord.sh claim --id <its id> <path>)' ;;
+    worktree) printf ' (worktree mode: work in your own worktree, claims are not needed; land via subteams-land)' ;;
+  esac
   return 0
 }
 

@@ -109,6 +109,14 @@ location or opening a PR. Confirmed live on host-project (Claude Code CLI 2.1.22
 `--worktree` present in `--help`): `claude -w probe-wi` produced
 `.claude/worktrees/probe-wi/` on branch `worktree-probe-wi`.
 
+**Launching an instance (multi-instance, worktree mode — `CLAUDE_SUBTEAMS_MULTI_INSTANCE=1`):**
+each parallel session starts in its own worktree: `claude -w <name>` (add `--tmux`, which
+requires `-w`, to detach it into tmux), or call EnterWorktree from a running session. Nothing
+to claim; the branch goes to main with `subteams-land` (`multi-instance` §7). A session that
+starts in the main checkout is nudged by SessionStart to move, and the `worktree-guard` hook
+denies file edits there once a peer is live. Run `claude -w` from a terminal — from an agent's
+Bash tool it needs a prompt, see next paragraph.
+
 **Must carry a prompt when run from an agent's Bash tool.** Per its own `--help` text,
 `claude --worktree <name>` creates a worktree **for a new session** — it isn't a
 standalone worktree-management command, it launches Claude Code. Reproduced live: `claude
@@ -186,11 +194,40 @@ below for the rule and why). No path argument is passed to the script either: by
 point you're already `cd`'d into the worktree (step 2's manual path does it explicitly;
 native `claude -w` leaves you there by construction), and the script defaults to `$PWD`.
 
-`worktree-setup.sh` **symlinks** the worktree's `node_modules` to the main checkout's
-instead of installing a fresh copy, guards against a Node-version/ABI mismatch (loud
-warning, refuses to link, never crashes, never runs `npm ci` for you — only tells you
-to), and cleans out any inherited `*.tsbuildinfo`. See the script's own header comment for
-full behavior and exit codes; it's idempotent, safe to call again. **The one place the
+`worktree-setup.sh` shares the main checkout's `node_modules` instead of installing a
+fresh copy — the root one AND every nested one (`webchat/`, `packages/*`, satellite
+packages …) that sits next to a git-tracked `package.json`, skipping `vendor/`. Each is a
+**mirror**: a real directory of per-entry symlinks, not one symlink of the whole
+directory. That matters for workspace/`file:` links (`bot-shared -> ../bot-shared`):
+through a whole-directory symlink they resolve into the MAIN checkout, so the worktree
+silently tests the main checkout's copy of its own package. The mirror keeps them inside
+the worktree, and keeps tool caches (`.vite`, `.vite-temp`, `.cache`) out of the shared
+tree. It also guards against a Node-version/ABI mismatch (loud warning, refuses to link,
+never crashes, never runs `npm ci` for you — only tells you to) and cleans out any
+inherited `*.tsbuildinfo`. See the script's own header comment for full behavior and exit
+codes; it's idempotent, safe to call again.
+
+**Gitignored build artifacts the tests load** (a workspace package's `dist/`) are NOT
+shared — they're built from sources this branch may change, and with the mirror a
+workspace import now lands on the worktree's own, still-missing `dist/`. The project
+declares how to build them in an executable **`.worktree-setup`** at the repo root
+(tracked). `worktree-setup.sh` runs it last, with cwd = the worktree root and
+`WORKTREE_SETUP_MAIN` / `WORKTREE_SETUP_TARGET` in the environment, on every call — so it
+must be idempotent and write only inside the worktree (take tools from
+`./node_modules/.bin`, never `npm install`). A failing or non-executable hook fails the
+setup with exit 3: a "ready" worktree whose tests then go red is worse than a loud stop.
+`.worktreeinclude` can't do this job — it only copies files, and only for
+`claude --worktree`. A multi-package project with red tests in a fresh worktree but green
+in the main checkout is missing this hook. **Trust note:** the hook is the branch's own code and runs on every setup — read it in a branch you did not write before running setup there. Example:
+
+```bash
+#!/bin/bash
+set -euo pipefail
+TSC=./node_modules/.bin/tsc
+"$TSC" -p packages/shared        # packages/shared/dist, imported by the tests
+```
+
+**The one place the
 "why never `npm install`/`npm ci` in a worktree" rule is stated is Red Flags below — don't
 repeat it here or anywhere else in this file.**
 
@@ -224,7 +261,9 @@ coord.sh gate-lock -- npm test   # or the project-appropriate test command from 
 ```
 
 See the `multi-instance` skill for the full protocol; this skill only runs the baseline
-check, it doesn't own the merge/gate sequencing.
+check, it doesn't own the merge/gate sequencing. When the work is done, land the branch
+with `subteams-land` from this worktree (`multi-instance` §7) — it rebases, runs the suites
+under `gate-lock` on the exact tree and fast-forwards main under `commit-lock`.
 
 ### 6. Report Location
 
@@ -240,8 +279,9 @@ A linked worktree shares the repository's git objects and refs with every other 
 but several things are **not** per-worktree at all — know these before assuming isolation
 covers everything:
 
-- **`node_modules`** — shared by design via the symlink from step 4. A `npm install` in one
-  worktree is a `npm install` for all of them (and for the main checkout).
+- **`node_modules`** — shared by design via the mirror from step 4: the packages
+  themselves are the main checkout's. A `npm install` in one worktree is a `npm install`
+  for all of them (and for the main checkout).
 - **Runtime database (SQLite/WAL or similar)** — WAL supports many readers but ONE writer.
   A worktree may **read** the live database freely; it must **never write** to it while the
   main checkout's service is running (writer-lock contention → `database is locked`,
@@ -284,6 +324,12 @@ Confirmed live on host-project. Verified safe removal order:
 
 Worktrees created manually via `git worktree add` aren't locked — skip step 2 (nothing to
 unlock) and go straight from step 1 to step 3, then step 4.
+
+`subteams-land` never removes a worktree (yours holds your session). After a landing, keep
+working in the same worktree — its branch was fast-forwarded to the merge commit — or end the
+session and clean up by hand with the steps above. `subteams-land --prune --dry-run` lists
+worktrees that are safe to remove (merged, clean, dead lock pid, no live instance); it removes
+nothing.
 
 This section is worktree/lock mechanics only. Whether a branch is actually done, ready to
 merge, and what happens to its PR is a judgment call owned by
@@ -333,4 +379,4 @@ the `git worktree`/lock plumbing it doesn't cover.
 
 **Pairs with:**
 - **claude-subteams:finishing-branch** - for cleanup after work complete
-- **claude-subteams:multi-instance** - serializes the baseline gate (step 5) across concurrent instances via `coord.sh gate-lock`
+- **claude-subteams:multi-instance** - serializes the baseline gate (step 5) across concurrent instances via `coord.sh gate-lock`; owns `subteams-land`, which puts the finished branch on main

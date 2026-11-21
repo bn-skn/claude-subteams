@@ -1,0 +1,98 @@
+#!/bin/bash
+# PreToolUse hook (Edit|Write|MultiEdit|NotebookEdit) — main-checkout guard (1.51.0, plan R7).
+#
+# Acts ONLY in worktree mode (scripts/lib-mode.sh: CLAUDE_SUBTEAMS_MULTI_INSTANCE=1 in a
+# healthy git repo). Fires only when ALL hold:
+#   - the FILE being edited (not the session cwd) belongs to the MAIN worktree;
+#   - the path is not ignored by git;
+#   - coord.sh count >= 2 (another live instance exists);
+#   - CLAUDE_SUBTEAMS_MAIN_OWNER is not 1 (the owner of main, e.g. a service bot, is exempt).
+# Ownership of a file = the LONGEST-prefix match among the canonical (realpath) paths from
+# `git worktree list --porcelain`. A plain prefix check against the main path is wrong:
+# `claude -w` creates worktrees INSIDE the main checkout (.claude/worktrees/<name>).
+# NotebookEdit carries its target in tool_input.notebook_path, not file_path.
+#
+# First hit per session = allow + additionalContext warning (marker file
+# <coord home>/guard/<session_id>.warned). Later hits = exit 2 with advice on stderr.
+# The advice offers only `git stash push -- <files>` (never a bare `git stash`).
+#
+# NOT CAUGHT: Bash writes (`sed -i`, `>`, `tee`, ...) — this hook sees only the edit tools.
+#
+# Fail-open, always: no jq, unreadable stdin, unreadable coord state, any internal error
+# => exit 0. A false deny would stop every edit; we cannot prove a violation, so we allow.
+
+[ "${CLAUDE_SUBTEAMS_MAIN_OWNER:-0}" != "1" ] || exit 0
+case "${CLAUDE_SUBTEAMS_MULTI_INSTANCE:-}" in ""|0|off) exit 0 ;; esac
+command -v jq >/dev/null 2>&1 || exit 0
+[ -t 0 ] && exit 0
+INPUT=$(cat 2>/dev/null)
+[ -n "$INPUT" ] || exit 0
+
+HOOK_DIR="$(cd "$(dirname "$0")" 2>/dev/null && pwd)" || exit 0
+[ -r "$HOOK_DIR/../scripts/lib-mode.sh" ] || exit 0
+# shellcheck disable=SC1091
+. "$HOOK_DIR/../scripts/lib-mode.sh" 2>/dev/null || exit 0
+
+{ IFS= read -r -d '' SID; IFS= read -r -d '' TARGET; IFS= read -r -d '' CWD; } < <(
+  printf '%s' "$INPUT" | jq -j '[(.session_id // ""), (.tool_input.file_path // .tool_input.notebook_path // ""), (.cwd // "")] | map(. + "\u0000") | join("")' 2>/dev/null)
+[ -n "$TARGET" ] || exit 0
+printf '%s' "$SID" | grep -qE '^[A-Za-z0-9._-]+$' || exit 0   # becomes a filename
+case "$TARGET" in *$'\n'*) exit 0 ;; esac
+[ -n "$CWD" ] || CWD="$PWD"
+case "$TARGET" in /*) ;; *) TARGET="$CWD/$TARGET" ;; esac
+
+canon() { realpath -m -- "$1" 2>/dev/null || readlink -f -- "$1" 2>/dev/null; }
+T=$(canon "$TARGET"); [ -n "$T" ] || exit 0
+
+# Nearest existing directory of the target (the file itself may not exist yet).
+D=$(dirname "$T")
+while [ ! -d "$D" ] && [ "$D" != "/" ]; do D=$(dirname "$D"); done
+[ -d "$D" ] || exit 0
+
+[ "$(mi_mode "$D" 2>/dev/null)" = "worktree" ] || exit 0
+
+# Owner = longest canonical worktree path that is a prefix of the file path.
+OWNER=""; MAIN=""
+while IFS= read -r w; do
+  [ -n "$w" ] || continue
+  c=$(canon "$w"); [ -n "$c" ] || continue
+  [ -n "$MAIN" ] || MAIN="$c"
+  case "$T" in
+    "$c"|"$c"/*) [ "${#c}" -gt "${#OWNER}" ] && OWNER="$c" ;;
+  esac
+done < <(git -C "$D" worktree list --porcelain 2>/dev/null | sed -n 's/^worktree //p')
+[ -n "$MAIN" ] && [ -n "$OWNER" ] || exit 0
+[ "$OWNER" = "$MAIN" ] || exit 0                              # file lives in a linked worktree
+
+git -C "$OWNER" check-ignore -q -- "$T" 2>/dev/null && exit 0   # ignored by git (rc 0)
+
+# Edits under the repo's own git dir (.git/info/exclude, .git/hooks) are never guarded.
+GC=$(git -C "$OWNER" rev-parse --git-common-dir 2>/dev/null) && GC=$(cd "$OWNER" 2>/dev/null && cd "$GC" 2>/dev/null && pwd -P)
+case "$T" in "$GC"|"$GC"/*) [ -n "$GC" ] && exit 0 ;; esac
+
+# Lock-free pre-read: coord.sh count takes the ledger flock, which can outlast the 5 s hook
+# timeout. Reaping can only LOWER the count, so a raw count < 2 means allow.
+ROOT_LINE=$(cd "$OWNER" 2>/dev/null && CLAUDE_SUBTEAMS_MULTI_INSTANCE=1 timeout 2 bash "$HOOK_DIR/../scripts/coord.sh" repokey 2>/dev/null)
+LEDGER="${ROOT_LINE#*  (}"; LEDGER="${LEDGER%)}/instances.json"
+RAW=$(jq 'length' "$LEDGER" 2>/dev/null)
+case "$RAW" in ''|*[!0-9]*) exit 0 ;; esac
+[ "$RAW" -ge 2 ] || exit 0
+
+N=$(cd "$OWNER" 2>/dev/null && CLAUDE_SUBTEAMS_MULTI_INSTANCE=1 timeout 2 bash "$HOOK_DIR/../scripts/coord.sh" count 2>/dev/null)
+case "$N" in ''|*[!0-9]*) exit 0 ;; esac
+[ "$N" -ge 2 ] || exit 0
+
+MARK_DIR="${CLAUDE_SUBTEAMS_COORD_HOME:-$HOME/.claude/subteams}/guard"
+MARK="$MARK_DIR/$SID.warned"
+mkdir -p "$MARK_DIR" 2>/dev/null || exit 0
+
+ADVICE="$N Claude instances are live and $T is in the MAIN checkout ($OWNER). Work in your own worktree: EnterWorktree, or restart the session with \`claude -w <name>\`. To move edits you already made, use \`git stash push -- <files>\` (stash is shared by all worktrees), then \`git stash pop\` there. This guard does NOT catch Bash writes (sed -i, >, tee) — they are just as unsafe. Not applicable (you own main, e.g. a service)? Set CLAUDE_SUBTEAMS_MAIN_OWNER=1."
+
+if ( set -o noclobber; : > "$MARK" ) 2>/dev/null; then
+  jq -nc --arg m "[worktree-guard] WARNING (first and last allowance this session): $ADVICE" \
+    '{hookSpecificOutput:{hookEventName:"PreToolUse",additionalContext:$m}}' 2>/dev/null || exit 0
+  exit 0
+fi
+[ -f "$MARK" ] || exit 0
+printf '[worktree-guard] BLOCKED: %s\n' "$ADVICE" >&2
+exit 2

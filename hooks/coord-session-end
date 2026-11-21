@@ -5,7 +5,8 @@
 # (claims must survive across turns). On session end we free claims + deregister at once.
 # If a harness does not emit SessionEnd (or on crash/OOM), cleanup falls to coord.sh's
 # heartbeat-TTL reap — a stale instance is reaped by the next peer's roster/claim/reap.
-[ "${CLAUDE_SUBTEAMS_MULTI_INSTANCE:-0}" = "1" ] || exit 0
+. "$(dirname "$0")/../scripts/lib-mode.sh" 2>/dev/null || mi_on() { return 1; }
+mi_on || exit 0
 command -v jq >/dev/null 2>&1 || exit 0
 
 COORD="${CLAUDE_PLUGIN_ROOT}/scripts/coord.sh"
@@ -15,6 +16,11 @@ INPUT=$(cat 2>/dev/null || printf '{}')
 SID=$(printf '%s' "$INPUT" | jq -r '.session_id // empty' 2>/dev/null)
 [ -n "$SID" ] || exit 0
 ID="${SID:0:8}"
+
+# Drop the worktree-guard's once-per-session warning marker (same path/sanitising as the guard).
+if printf '%s' "$SID" | grep -qE '^[A-Za-z0-9._-]+$'; then
+  rm -f "${CLAUDE_SUBTEAMS_COORD_HOME:-$HOME/.claude/subteams}/guard/$SID.warned" 2>/dev/null
+fi
 
 "$COORD" release --id "$ID" --all >/dev/null 2>&1
 "$COORD" deregister --id "$ID" >/dev/null 2>&1

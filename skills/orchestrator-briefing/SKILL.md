@@ -252,7 +252,7 @@ Parallel subagents are powerful but dangerous. One file edited by two subagents 
 4. Shared read-only files are fine — only WRITE conflicts matter.
 5. After parallel dispatch, check for conflicts before proceeding.
 6. When possible, use git worktrees for parallel work isolation.
-7. **Multi-instance mode** (opt-in, `CLAUDE_SUBTEAMS_MULTI_INSTANCE=1`): if active, the files a subagent will edit must be **claimed by you first** (`coord.sh claim`), and the brief must state which files are claimed/off-limits — a subagent cannot claim on its own. See the `multi-instance` skill.
+7. **Multi-instance mode** (opt-in, `CLAUDE_SUBTEAMS_MULTI_INSTANCE`): in **worktree mode** (`=1`) nothing is claimed — put the absolute path of YOUR worktree in the brief and tell the subagent to edit only there (the `worktree-guard` hook denies edits in the main checkout once a peer is live; a subagent must not land — `subteams-land` is yours). In **claims mode** (`=claims`) the files a subagent will edit must be **claimed by you first** (`coord.sh claim`), and the brief must state which files are claimed/off-limits — a subagent cannot claim on its own. See the `multi-instance` skill.
 
 ### Parallel Dispatch Checklist
 

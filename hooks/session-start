@@ -95,7 +95,12 @@ fi
 # ---- Multi-instance coordination (opt-in) ----
 # Register this instance, reap dead peers, and inject team awareness into context.
 # Entirely gated: nothing runs unless CLAUDE_SUBTEAMS_MULTI_INSTANCE=1.
-if [ "${CLAUDE_SUBTEAMS_MULTI_INSTANCE:-0}" = "1" ] && command -v jq >/dev/null 2>&1; then
+. "$(dirname "$0")/../scripts/lib-mode.sh" 2>/dev/null || mi_mode() { echo off; }
+_mi_mode=$(mi_mode 2>/dev/null)
+if command -v mi_flag_unknown >/dev/null 2>&1 && mi_flag_unknown; then
+  echo "[subteams:multi-instance] CLAUDE_SUBTEAMS_MULTI_INSTANCE='$CLAUDE_SUBTEAMS_MULTI_INSTANCE' is not a known value (use 1, claims, 0) — multi-instance is OFF."
+fi
+if [ "${_mi_mode:-off}" != "off" ] && command -v jq >/dev/null 2>&1; then
   _mi_input=$(cat 2>/dev/null || printf '{}')
   _mi_sid=$(printf '%s' "$_mi_input" | jq -r '.session_id // empty' 2>/dev/null)
   [ -n "$_mi_sid" ] || _mi_sid="pid$$"
@@ -123,9 +128,33 @@ if [ "${CLAUDE_SUBTEAMS_MULTI_INSTANCE:-0}" = "1" ] && command -v jq >/dev/null 
     "$_mi_coord" reap >/dev/null 2>&1
     _mi_roster=$("$_mi_coord" roster 2>/dev/null)
     _mi_n=$(printf '%s\n' "$_mi_roster" | grep -c '^  - ')
-    echo "[subteams:multi-instance] Active — you are instance '$_mi_id'; $_mi_n live instance(s) on this repo."
+    echo "[subteams:multi-instance] Active (mode: $_mi_mode) — you are instance '$_mi_id'; $_mi_n live instance(s) on this repo."
     printf '%s\n' "$_mi_roster"
-    echo "Protocol (see the multi-instance skill): claim files before editing them (coord.sh claim --id $_mi_id <path> [<path>...], all-or-nothing per call); do NOT edit a file another live instance has claimed; commit under the commit-lock; send/receive handoffs via the mailbox. Claims are advisory — they bind cooperating instances, not external editors."
+    if [ "$_mi_mode" = "worktree" ]; then
+      echo "Protocol (see the multi-instance skill): you are in worktree mode — work in your own worktree (claude -w <name> / EnterWorktree), claims are not needed; land your branch via subteams-land; commit under the commit-lock; send/receive handoffs via the mailbox."
+      # Main-worktree hint: first entry of `git worktree list --porcelain` is the main one.
+      _mi_wtl=$(git worktree list --porcelain 2>/dev/null)
+      _mi_main=$(printf '%s\n' "$_mi_wtl" | sed -n 's/^worktree //p' | head -n1)
+      _mi_top=$(git rev-parse --show-toplevel 2>/dev/null)
+      _mi_cnt=$("$_mi_coord" count 2>/dev/null)
+      case "$_mi_cnt" in ''|*[!0-9]*) _mi_cnt=0;; esac
+      if [ -n "$_mi_main" ] && [ "$_mi_main" = "$_mi_top" ] && [ "$_mi_cnt" -ge 2 ] \
+         && [ "${CLAUDE_SUBTEAMS_MAIN_OWNER:-0}" != "1" ]; then
+        echo "[subteams:multi-instance] You are in the MAIN worktree with $_mi_cnt live instances — move to a worktree (EnterWorktree or claude -w <name>) before editing."
+      fi
+      # Linked worktrees whose branch is already merged into main: prune candidates.
+      _mi_merged=$(git branch --merged "${CLAUDE_SUBTEAMS_LAND_TARGET:-main}" --format='%(refname:short)' 2>/dev/null)
+      if [ -n "$_mi_merged" ]; then
+        _mi_prune=$(printf '%s\n' "$_mi_wtl" | awk -v main="$_mi_main" -v merged="$_mi_merged" -v tgt="${CLAUDE_SUBTEAMS_LAND_TARGET:-main}" '
+          BEGIN { n = split(merged, a, "\n"); for (i = 1; i <= n; i++) m[a[i]] = 1 }
+          /^worktree / { wt = substr($0, 10) }
+          /^branch refs\/heads\// { b = substr($0, 19); if (wt != main && (b in m) && b != tgt) c++ }
+          END { print c + 0 }')
+        [ "${_mi_prune:-0}" -gt 0 ] && echo "[subteams:multi-instance] $_mi_prune linked worktree(s) already merged into ${CLAUDE_SUBTEAMS_LAND_TARGET:-main} — review with: subteams-land --prune --dry-run"
+      fi
+    else
+      echo "Protocol (see the multi-instance skill): claim files before editing them (coord.sh claim --id $_mi_id <path> [<path>...], all-or-nothing per call); do NOT edit a file another live instance has claimed; commit under the commit-lock; send/receive handoffs via the mailbox. Claims are advisory — they bind cooperating instances, not external editors."
+    fi
     if [ "${GIT_OPTIONAL_LOCKS:-}" != "0" ]; then
       echo "[subteams:multi-instance] Tip: export GIT_OPTIONAL_LOCKS=0 to avoid stale .git/index.lock from background git polling across worktrees."
     fi

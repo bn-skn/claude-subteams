@@ -295,7 +295,7 @@ if [ -n "$SESSION_ID" ]; then
     if [ -z "$CHANGED_FILES" ]; then
       exit 0
     fi
-  elif [ "${CLAUDE_SUBTEAMS_MULTI_INSTANCE:-0}" = "1" ]; then
+  elif . "$(dirname "$0")/../scripts/lib-mode.sh" 2>/dev/null && mi_on; then
     exit 0
   fi
 fi

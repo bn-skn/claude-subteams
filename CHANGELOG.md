@@ -3,6 +3,32 @@
 All notable changes to this project will be documented in this file.
 Format based on [Keep a Changelog](https://keepachangelog.com/).
 
+## [1.51.0] - 2026-11-21
+
+Several Claude Code instances, one repo: each in its own worktree, landed on `main` by one command that never lets an untested tree onto it. Decisions R1–R11 and residuals: [ADR-012](docs/adr/012-worktree-default-land.md); plan `docs/plans/active/2026-11-21-worktree-default-1.51.0.md`.
+
+### Changed
+- **BEHAVIOUR CHANGE: `CLAUDE_SUBTEAMS_MULTI_INSTANCE=1` now means worktree mode** in a git repo with a resolvable HEAD: each instance works in its own worktree (`claude -w <name> [--tmux]` or EnterWorktree), edits anything, and **claims are not required**. Before 1.51.0 `=1` meant claims. To keep the old behaviour exactly, set **`CLAUDE_SUBTEAMS_MULTI_INSTANCE=claims`**. Unset / `0` / `off` stays silent. Unborn HEAD, bare repo or a failing `git worktree list` under `=1` fall back to claims; outside git everything stays silent, as in 1.50. An unknown value is off, with a warning. One function decides the mode (`scripts/lib-mode.sh`, `mi_mode`); every hook and script that tested `= "1"` uses it.
+- `skills/multi-instance` §7 is now the `subteams-land` reference (the old prose sequence stays as §7.5 for claims mode and as "what the command does"); §6 no longer says hooks-as-gates are out of scope; §1, §3, §4, §8 distinguish the two modes. `using-git-worktrees` (launch recipe, `--prune --dry-run`), `finishing-branch`, `orchestrator-briefing` (item 7), `using-subteams` §10, `templates/claudemd-snippet.md` and the `install.sh` snippet, README, CHEATSHEET updated to match.
+- `scripts/worktree-setup.sh`: mirrors **nested** `node_modules` (every one next to a tracked `package.json`, not only the root) and runs the project's optional executable `.worktree-setup` hook last (builds gitignored artifacts the tests load; it is branch code — read it before running setup on a branch you did not write; a failing hook exits 3). Without this a fresh host-project worktree had 8 red test files (21 tests) by environment alone.
+- `skills/code-review` checklist points at the test-weakening detector.
+
+### Added
+- **`subteams-land`** (`bin/`, `scripts/land.sh`): from your clean linked worktree — rebase onto the target in your worktree with no lock held (conflicts are resolved there by the branch owner) → test-weakening check → suites on the exact tree under `gate-lock`, contract and required suites taken from the **target**, existing receipts reused → merge commit (`Landed-by`, `Land-Tested-Tree`, `Land-Conflicts`, `Test-Change-Justified` trailers) → `merge --ff-only` under `commit-lock`. Main never sees an untested tree; no `reset --hard`; never removes a worktree. Retries when the target moves (budget 5, then exit 11). Exit codes: 0 · 10 conflict · 11 target busy · 12 suites red / nothing to check · 13 ff refused · 14 weakening unjustified · 15 agent receipts · 16 preflight · 75 gate-lock timeout. Flags `--into`, `--timeout`, `--justify`, `--prune --dry-run` (lists removable worktrees, removes nothing); default target `main` or `CLAUDE_SUBTEAMS_LAND_TARGET`.
+- **`scripts/check-test-weakening.sh`**: finds deleted test files, added skip markers and suppressions, `|| true` on test/lint/tsc lines, fewer assertions, and any change of the test contract block; stable finding ids. `land` refuses with 14 unless `--justify "<reason>"` or a `Test-Change-Justified:` trailer.
+- **`hooks/worktree-guard`** — the first blocking hook of the multi-instance subsystem (`PreToolUse` on `Edit|Write|MultiEdit|NotebookEdit`). Worktree mode, ≥2 live instances, a file that belongs to the MAIN checkout (longest-prefix match against `git worktree list`, not the session cwd): warned once, then denied with a hint to `claude -w` / EnterWorktree and `git stash push -- <files>`. Exempt: `CLAUDE_SUBTEAMS_MAIN_OWNER=1` (a service living in main — set it in the bot's environment BEFORE updating the plugin), git-ignored paths, `.git/`. Fails open on any error.
+- SessionStart in worktree mode: tells a session in the main checkout with peers to move, and counts merged worktrees that can be pruned.
+- `scripts/test-land.sh`, `scripts/test-mode.sh`, `scripts/test-worktree-setup.sh` and a `guard` section in `scripts/test-hooks.sh`; mutation runs prove the harness goes red on a broken `land`.
+
+### Residual risks (not closed)
+- A bot or human committing to `main` outside the locks costs a landing retries (budget 5, then exit 11). A commit in the window between the ref re-read and the ff makes `--ff-only` refuse: with no partial application in the main checkout `land` retries (20); if git already wrote files before refusing, `land` stops loudly (13) naming them and records `partial_ff` in the journal.
+- Suites run in the caller's own worktree, not in a private checkout of the pinned commit (cost: a fresh host-project setup is ~18 s). gate-lock serialises landers and HEAD / tree cleanliness are re-checked before and after the suites, but another process writing into that worktree during the run is not prevented.
+- An unchanged `git patch-id --verbatim` across the rebase reuses the branch's agent receipts (owner decision 21.11.2026); commits made outside the PreToolUse gate therefore land without test-engineer / ui-tester receipts.
+- The merge commit is built with `commit-tree`: project git hooks (`pre-commit`, `commit-msg`) do not run on it. The PreToolUse commit gate is untouched (ADR-012 R6) and does not see `land`'s commits; `land` checks suites, contract and receipts itself.
+- `worktree-guard` does not catch Bash writes (`sed -i`, `>`) or external editors.
+- A test-weakening justification is self-declared; it is recorded, not judged.
+- `land` is local: no push, no PR (BACKLOG).
+
 ## [1.50.2] - 2026-11-16
 
 Test harness only — no hook, script or `bin/` change.

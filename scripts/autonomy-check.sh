@@ -258,7 +258,15 @@ fi
 # coord.sh derives its instance id, first 8 chars of session_id) identifies the
 # session that was granted the run; any OTHER live instance in the roster means the
 # single-writer invariant no longer holds — fail closed.
-if [ "${CLAUDE_SUBTEAMS_MULTI_INSTANCE:-0}" = "1" ]; then
+# Fail CLOSED when lib-mode.sh cannot be sourced: only an explicitly-off flag is "off";
+# any other value cannot be evaluated, so we stop rather than assume single-writer.
+. "$(dirname "$0")/lib-mode.sh" 2>/dev/null || mi_on() {
+  case "${CLAUDE_SUBTEAMS_MULTI_INSTANCE:-}" in
+    ""|0|off) return 1 ;;
+    *) msg "lib-mode.sh unavailable — cannot evaluate."; exit 4 ;;
+  esac
+}
+if mi_on "$PROJECT_DIR"; then
   # This is the ONE guard whose entire purpose is to fail CLOSED: unless we can
   # POSITIVELY confirm this session is the sole live instance, we stop (exit 4) —
   # we never proceed on an inability to determine. coord.sh missing/not-executable,
