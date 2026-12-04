@@ -3,6 +3,21 @@
 All notable changes to this project will be documented in this file.
 Format based on [Keep a Changelog](https://keepachangelog.com/).
 
+## [1.52.0] - 2026-12-04
+
+`database-design` learns live databases. Before, the skill covered schema modeling and SQLite pragmas but said nothing about migrating a table that is in use, and "test on a copy" had no method.
+
+### Added
+- **Changing a Live Database** section: PostgreSQL lock rules (`lock_timeout`, instant vs rewriting `ADD COLUMN`, `NOT VALID` + `VALIDATE`, `CREATE INDEX CONCURRENTLY` in its own file, unique constraint via `USING INDEX`), SQLite limits (single writer, what `ALTER TABLE` can and cannot do, the documented table rebuild, `user_version`), and for both: expand/contract across releases, batched resumable backfills, naming irreversible steps.
+- **Prove It on a Scratch Database** section: apply migrations in runner order on a throwaway database (`postgres:16` container / temp `pg_ctl`; SQLite copy via `VACUUM INTO` over a read-only connection), test RLS as the application role, optional Squawk lint, never touch production or a server you did not start.
+- Checklist and Red Flags entries for the above.
+- SQLite rebuild safety spelled out after a reproduced data-loss case: with foreign keys on (better-sqlite3 default) `DROP TABLE` cascades into child tables while `foreign_key_check` still passes, and drops FTS sync triggers; a runner that wraps migrations in a transaction cannot host a rebuild -- escalate.
+
+### Changed
+- `VALIDATE CONSTRAINT` must run in a separate transaction, not just a separate statement; `SET LOCAL` is a no-op in non-transactional `CONCURRENTLY` files; `IF NOT EXISTS` is not a retry strategy for concurrent indexes. The migration template is labeled as shape-only.
+
+Rules adapted from `database-architect` in davila7/claude-code-templates (MIT), rewrite of 2026-11-13.
+
 ## [1.51.0] - 2026-11-21
 
 Several Claude Code instances, one repo: each in its own worktree, landed on `main` by one command that never lets an untested tree onto it. Decisions R1–R11 and residuals: [ADR-012](docs/adr/012-worktree-default-land.md); plan `docs/plans/active/2026-11-21-worktree-default-1.51.0.md`.
