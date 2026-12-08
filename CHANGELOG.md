@@ -3,6 +3,22 @@
 All notable changes to this project will be documented in this file.
 Format based on [Keep a Changelog](https://keepachangelog.com/).
 
+## [1.53.0] - 2026-12-08
+
+Product AI agents get a method: how to build the runtime around the model and how to prove the agent works. Before, the plugin covered teams of Claude Code subagents and single-prompt regression only. Decisions: [ADR-013](docs/adr/013-product-agents-harness-and-evals.md); plan `docs/plans/active/2026-12-08-agent-evals-1.53.0.md`; sources `docs/research/2026-12-08-*`.
+
+### Added
+- **Skill `agent-evals`** — evaluating a product agent end to end: error analysis on hand-labeled traces before any rubric; golden set as JSONL (capability + regression files, positive and negative cases, reference solutions, clean environment per run); L1 code checks on final state, transcript policy and tool calls (expected/forbidden, arguments, permission); L2 judges (binary + Unknown, one per failure mode, different model family, TPR/TNR calibration, corrected success rate); seeded fault injection and error recovery rate; pass^k; validated simulated users; injection attack set; regression gate; online evaluation — L1 and the judge on 100% of traces by default, sampling only as a recorded cost decision, priority traces always 100%. Tool-neutral, Langfuse as a worked example.
+- **Skill `agent-harness`** — harness engineering for a product agent: context, tools layer (validation in code, transient-only retries, circuit breaker, code-generated idempotency keys, no blind retry of side effects), the trust model (everything external is untrusted data; Rule of Two; architectural patterns against injection; sanitization is defense in depth only; authorization in code), boundaries and human approval, state, loops with stop conditions, critic, observability.
+- **Agent `agent-evaluator`** (#21, opus) — DESIGN / RUN / AUDIT of a whole agent's evals; invariants inline.
+
+### Changed
+- `agent-architect`: product-agent mode with trust-boundary invariants and the evaluation handoff.
+- `agent-engineering` scoped to Claude Code subagent teams; `prompt-evaluation` / `prompt-evaluator` scoped to one prompt or skill.
+- `security-audit`: prompt-injection checklist rewritten on architecture (indirect injection via tool results, Rule of Two, authorization in code); `security-auditor` checks LLM and agent features.
+- `prompt-engineer`: external content goes in separate data-marked messages.
+- `using-subteams`: roster #21, catalog, §6.5 items 2 and 5 (product agents: agent-harness replaces agent-engineering for design, agent-evaluator owns proof, tie-break for prompt changes), Critical Rule 22 names the agent-evaluator regression run for a product agent with a suite. README, CHEATSHEET, CLAUDE.md snippet, `model-selection` updated.
+
 ## [1.52.0] - 2026-12-04
 
 `database-design` learns live databases. Before, the skill covered schema modeling and SQLite pragmas but said nothing about migrating a table that is in use, and "test on a copy" had no method.

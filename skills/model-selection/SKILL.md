@@ -76,6 +76,7 @@ Is the task routine with zero logic?
 | architecture-guard | opus | Never — architecture requires holistic understanding |
 | design-critic | opus | sonnet for simple a11y checks only |
 | prompt-evaluator | opus | Never — meta-reasoning required |
+| agent-evaluator | opus | Never — judge design and calibration require meta-reasoning |
 | doc-agent | sonnet | opus if docs require technical accuracy review |
 | researcher | opus | Never — research requires synthesis |
 | security-auditor | opus | Never — security is always high-risk |

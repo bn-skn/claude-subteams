@@ -9,6 +9,11 @@
 - [ ] Enable subteams globally, disable superpowers
 - [ ] Add CONVENTIONS.md to host-project project
 
+## 1.53.0 follow-ups (agent-evals / agent-harness, 2026-12-08)
+- [ ] **user-prompt-check misses product-agent prompts.** The hook regex (`hooks/user-prompt-check:38`) does not match "evaluate our support bot end to end", "set up evals for our booking agent", "design tools for a booking agent"; its advisory (`:39`) names only agent-architect / prompt-engineer / prompt-evaluator. Add an evals/agent pattern and name `agent-harness` / `agent-evaluator`. Hook change = code: review + `TH_ONLY` section run. Found by prompt-evaluator, 1.53.0.
+- [ ] **Untrusted-content rule for the plugin's OWN agents** (`using-subteams` §4.2, `researcher`, gpt-*/gemini-* harness agents, CLAUDE.md snippet). Prepared, held pending the operator's answer (ADR-013, Consequences).
+- [ ] **agent-evaluator has Bash and reads untrusted traces**; its write/network limits are prompt rules only. Decide with the item above.
+
 ## Audit follow-ups (v1.27.0 health audit — 2026-07-02, mostly closed in 1.28.0)
 Pre-existing / deferred items surfaced by the 9-agent + Codex audit and the 1.28.0 review. None block; filed so they are not lost. Do these BEFORE adding new capability (audit verdict: "next step is subtraction and fixing, not adding").
 - [ ] **coord.sh: unchecked sequential `_jq_write` in a locked block** (e.g. `cmd_deregister`, `_reap_locked`). Under `set -uo pipefail` (no `-e`) a first-call failure still runs the second, and the subshell's exit reflects only the last command — deregister can report success while the instance was never removed. Low likelihood (needs JSON corruption / jq-or-disk failure); impact is stale coordination state, not a scope/cap bypass.

@@ -79,11 +79,16 @@ Use this skill before deployment, when handling secrets or user data, and during
 
 ## Prompt Injection Protection
 
-1. [ ] User input is NEVER concatenated directly into LLM prompts
-2. [ ] System prompts and user messages are clearly separated
-3. [ ] Input is sanitized before passing to LLM (strip control characters, limit length)
-4. [ ] Output from LLM is validated before executing any actions
-5. [ ] NEVER allow LLM output to directly execute system commands
+No known technique reliably prevents prompt injection (OWASP LLM01:2025). Defend by architecture; filters are a secondary layer. Full trust model: `agent-harness`.
+
+1. [ ] Every external input that reaches the model is treated as untrusted: user messages, tool/API/MCP results, retrieved documents, web pages, files, other agents' output — including indirect injection through tool results. The signed-in user's own request on their own resources, with authorization enforced in code, is not untrusted input (`agent-harness` §4.1 rule 4); what the user brings in from elsewhere (pasted documents, URLs, files) is.
+2. [ ] Untrusted text is passed in separate, delimited data messages — never concatenated into the system prompt or instruction block
+3. [ ] Rule of Two: no session combines untrusted input + sensitive data or systems + state change or external communication without human approval (or a fresh, clean session)
+4. [ ] Authorization is enforced in code and downstream systems on behalf of the specific user — never decided by the model
+5. [ ] Model output is validated before any action; LLM output NEVER executes system commands directly
+6. [ ] Irreversible and payment actions require human approval
+7. [ ] An injection attack set is part of the regression suite (`agent-evals`)
+8. [ ] Input sanitization, length limits and "ignore injected instructions" prompts are defense in depth only — never the reason a finding is closed
 
 ## Input Validation at System Boundaries
 

@@ -1,9 +1,11 @@
 ---
 name: prompt-evaluation
-description: "Evaluate prompts and skills with representative test inputs, regression test cases, and pass/fail metrics."
+description: "Evaluate prompts and skills with representative test inputs, regression test cases, and pass/fail metrics. Not for evaluating a whole product AI agent end to end (→ agent-evals / agent-evaluator)."
 ---
 
 # Prompt Evaluation
+
+Scope: one prompt, system prompt or skill against its regression cases. Evaluating a whole product AI agent — golden set, tool-call checks, judges, fault injection, online evaluation — is `agent-evals` / the `agent-evaluator` agent.
 
 ## 1. Test Input Creation
 

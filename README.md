@@ -146,8 +146,8 @@ After install, add this snippet to your project's `CLAUDE.md` (or global `~/.cla
 For development tasks use the claude-subteams plugin (orchestrator + specialized sub-team agents).
 Invoke skill "claude-subteams:using-subteams" before significant development work.
 For small fixes — act directly, invoke code-review after if logic changed. Any logic change gets code-reviewer (and devils-advocate for non-trivial logic) — no "it's just one line" exemption.
-Available agents: code-reviewer, test-engineer, architecture-guard, design-critic, prompt-evaluator, doc-agent, researcher, security-auditor, devils-advocate, developer, ui-tester, improvement-agent, gpt-code-reviewer, gpt-devils-advocate, prompt-engineer, agent-architect, gemini-analyst, gemini-code-reviewer, gemini-design-critic, gemini-frontend.
-Building/editing agents, prompts, skills, or multi-agent systems → invoke agent-architect + prompt-engineer + prompt-evaluator (using-subteams Section 6.5).
+Available agents: code-reviewer, test-engineer, architecture-guard, design-critic, prompt-evaluator, doc-agent, researcher, security-auditor, devils-advocate, developer, ui-tester, improvement-agent, gpt-code-reviewer, gpt-devils-advocate, prompt-engineer, agent-architect, agent-evaluator, gemini-analyst, gemini-code-reviewer, gemini-design-critic, gemini-frontend.
+Building/editing agents, prompts, skills, or multi-agent systems → invoke agent-architect + prompt-engineer + prompt-evaluator (using-subteams Section 6.5). A product AI agent (tools, APIs, users) also gets the `agent-harness` skill for its runtime and `agent-evaluator` for its evals.
 Test contract (optional): a `subteams:test-suites v1` block in this file names the project's test suites and UI/code files and turns the test checks into a commit gate — schema and how to generate it: skill `claude-subteams:claudemd-engineering` §9; process: `using-subteams` §6.7.
 ```
 
@@ -201,7 +201,7 @@ For an existing project: the plugin offers the contract once, when it finds an e
 
 ## Skills
 
-All 59 skills (auto-loaded on demand by description match; `using-subteams` loads at session start):
+All 61 skills (auto-loaded on demand by description match; `using-subteams` loads at session start):
 
 | Sub-team | Skill | Description |
 |---|---|---|
@@ -215,6 +215,8 @@ All 59 skills (auto-loaded on demand by description match; `using-subteams` load
 | core | `autonomous-loop` | In-session plan loop, strictly opt-in: explicit operator request + fresh autonomy run record. Item → pipeline (review floor holds) → mechanical checkpoint → next; any operator message is the kill-switch. |
 | agents | `agent-engineering` | Design multi-agent systems: orchestrator + specialists, context engineering, token efficiency, standardized contracts. |
 | agents | `subagent-prompt-design` | Design subagent prompts: minimal context, restricted tools, standardized output, explicit handoff. |
+| agents | `agent-harness` | Harness engineering for a product AI agent: tools layer (validation, retries, structured errors, idempotency), trust model for untrusted content, boundaries and human approval, state, loops, critic, observability. |
+| agents | `agent-evals` | Evaluating a product AI agent end to end: error analysis, golden set, code checks incl. expected/forbidden tool calls, calibrated LLM judge, fault injection and error recovery rate, pass^k, regression gate, online evaluation. Dispatches agent-evaluator. |
 | planning | `brainstorming` | Explores intent and requirements before any implementation. For greenfield/structural work, captures decisions as ADRs and projects them into `ARCHITECTURE.md`/`CONVENTIONS.md` (gated by `check-arch-docs.sh`). |
 | planning | `writing-plans` | Turn a spec into a step-by-step implementation plan before touching code. |
 | planning | `living-plan` | The single plan-of-record every actor reads/writes, in two weights — a light contract (scope / acceptance criteria / non-goals) for risk-triggered or multi-session work, or a full package → criterion → status matrix for multi-package/contracted work. Write-once acceptance criteria; validated by `check-plan.sh`. |
@@ -275,7 +277,7 @@ Every agent below carries a built-in honesty invariant right after "Who You Are"
 | `test-engineer` | opus | Adversarial unit and integration tests; runs new and existing suites via `subteams-tests`. Full file access. |
 | `architecture-guard` | opus | Structural and dependency drift checks. Read-only access. |
 | `design-critic` | opus | UI implementation vs. design spec compliance. Read-only access. |
-| `prompt-evaluator` | opus | Prompt and skill regression testing. Read + write. |
+| `prompt-evaluator` | opus | Prompt and skill regression testing (one prompt or skill; a whole agent goes to `agent-evaluator`). Read + write. |
 | `doc-agent` | sonnet | Documentation freshness checks and updates. Write access, no Bash. |
 | `researcher` | opus | Deep technology research. Read + web (WebSearch, WebFetch). |
 | `security-auditor` | opus | Security-sensitive changes, secrets, and auth flows. Read-only access. |
@@ -286,7 +288,8 @@ Every agent below carries a built-in honesty invariant right after "Who You Are"
 | `gpt-code-reviewer` | sonnet (+Codex/GPT-5.5) | Cross-model code review via `codex exec`. Finds bug classes Claude-family models under-weight. Read-only; graceful-skips if Codex unavailable. |
 | `gpt-devils-advocate` | sonnet (+Codex/GPT-5.5) | Cross-model architectural challenge via `codex exec`. Different training distribution than Claude. Read-only; graceful-skip. |
 | `prompt-engineer` | opus | Authors and optimizes prompts, system prompts, and tool/skill instructions. Context-first, eval-driven. Read + write. |
-| `agent-architect` | opus | Designs subagents and multi-agent systems: boundaries, orchestration, tool scoping, contracts. Read + write. |
+| `agent-architect` | opus | Designs subagents and multi-agent systems: boundaries, orchestration, tool scoping, contracts. For a product AI agent also its harness (`agent-harness`). Read + write. |
+| `agent-evaluator` | opus | Designs and runs evaluation for a whole product AI agent: golden set, code checks, calibrated judges, fault injection, regression gate, online evaluation (`agent-evals`). Read + write + Bash. |
 | `gemini-analyst` | sonnet (+Antigravity/Gemini) | Multimodal media analysis via `agy` CLI: video frames with temporal precision, images; Gemini second opinion. Read-only repo; graceful-skips if agy unavailable. |
 | `gemini-code-reviewer` | sonnet (+Antigravity/Gemini) | Third cross-review lane via `agy` (strongest available Gemini, auto-detected) — runs alongside the GPT critics in a cross-review (Full pipeline, cross-review triggers, explicit request) when agy is available. Read-only; graceful-skip with mandatory degradation notice. |
 | `gemini-design-critic` | sonnet (+Antigravity/Gemini) | Optional cross-model design lane via `agy`: structured critique of rendered visuals (screenshots, renders). Opt-in per design-qa §6.5. Read-only; graceful-skip with mandatory degradation notice. |

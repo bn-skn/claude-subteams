@@ -1,9 +1,11 @@
 ---
 name: agent-engineering
-description: "Design multi-agent systems: orchestrator + specialists pattern, context engineering, token efficiency, and standardized contracts."
+description: "Design teams of Claude Code subagents (how this plugin itself works): orchestrator + specialists pattern, context engineering, token efficiency, and standardized contracts. Not for the runtime of a product AI agent with tools and users (→ agent-harness) or measuring it (→ agent-evals)."
 ---
 
 # Agent Engineering
+
+Scope: teams of Claude Code subagents. For a product AI agent's runtime — tools layer, trust model, boundaries, state, loops — use `agent-harness`; to measure it, `agent-evals`.
 
 ## 1. Core Principle
 
@@ -117,5 +119,6 @@ This skill is the rulebook. For execution, dispatch the specialists (see `using-
 1. **agent-architect** — applies this methodology to design a subagent or multi-agent system (boundaries, topology, tool scoping, contracts). Dispatch whenever a new agent or system is created or restructured.
 2. **prompt-engineer** — authors and optimizes the system-prompt wording once the structure is designed (see `subagent-prompt-design`).
 3. **prompt-evaluator** — validates the designed agent/prompt against test inputs before shipping (see `prompt-evaluation`).
+4. **agent-evaluator** — evaluates a whole product AI agent: golden set, code checks, judges, fault injection, online evaluation (see `agent-evals`).
 
 Division of labour: agent-architect owns structure and context; prompt-engineer owns wording; prompt-evaluator owns proof. Author → evaluate → iterate.

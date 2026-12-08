@@ -3,8 +3,8 @@
 Quick reference for installing, updating, removing, and **repairing** the plugin from any machine.
 
 - **Repo:** `bn-skn/claude-subteams` (public)
-- **Marketplace:** `articortex` · **Plugin:** `claude-subteams` · **Version:** 1.51.0 (see CHANGELOG for the latest)
-- **Contents:** 20 agents, 59 skills, 11 hooks
+- **Marketplace:** `articortex` · **Plugin:** `claude-subteams` · **Version:** 1.53.0 (see CHANGELOG for the latest)
+- **Contents:** 21 agents, 61 skills, 12 hooks
 
 ---
 
