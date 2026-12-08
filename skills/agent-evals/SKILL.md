@@ -33,7 +33,7 @@ The three-level split is from [VJ]; the source is partly inaudible on the third 
 2. **Open coding:** one free-text note per trace on the first thing that went wrong. **Axial coding:** group the notes into a failure taxonomy -- named failure modes with counts [HF].
 3. Label until **saturation**: new traces stop producing new failure modes; guide 100+ traces [HF].
 4. Labels are binary pass/fail per failure mode. No Likert scales: they pull labelers toward the middle [HF].
-5. Ground-truth labels come from a human domain expert. An agent may sample traces, pre-group them, draft open codes and build the labeling sheet; its drafts are not ground truth. No human labels -> every judge is reported as uncalibrated and no corrected success rate is given [own; HF labels the first traces without an agent — letting an agent draft is a departure from it].
+5. Ground-truth labels come from a human domain expert. An agent may sample traces, pre-group them, draft open codes and build the labeling sheet; its drafts are not ground truth. No human labels -> judges stay DRAFT and are not run (§3.6); labels below the calibration minimums -> the judge is reported as uncalibrated / provisional and no corrected success rate is given [own; HF labels the first traces without an agent — letting an agent draft is a departure from it].
 6. Write the rubric AFTER error analysis; rubrics and judge prompts drafted earlier are marked DRAFT and are not run as evaluators.  **Criteria drift:** some criteria only become visible after seeing outputs, so revise the rubric whenever a new failure mode appears [VV].
 7. Choose what to evaluate from the failure patterns found, not from a generic metric list [VA].
 
@@ -154,7 +154,7 @@ All rules here are [own] except rule 5.
 
 ## 13. Online Evaluation
 
-1. Default: L1 on 100% of traces; L2 judges on 100% of traces [own, operator decision]. Until a judge has a calibration report it runs online only as `uncalibrated` (raw rate) or not at all — the eval plan states which. The trace fields evaluators read are listed once, in `agent-harness` §9.
+1. Default: L1 on 100% of traces; L2 judges on 100% of traces [own, operator decision]. DRAFT judges (zero human labels) are not run online. A judge with labels but no calibration report, or only a provisional one, runs online only as `uncalibrated` (raw rate, no θ̂) or not at all — the eval plan states which, per judge. The trace fields evaluators read are listed once, in `agent-harness` §9.
 2. **Cost:** judge cost per day ≈ traces per day × judges per trace × price per check, where price per check = input tokens × input price + output tokens × output price [own arithmetic]. Per-check prices of $0.01-0.10 are reported in [LF]. Compute it before launch and put it in the eval plan.
 3. Sampling only as an explicit cost decision, written down with the reason and the rate, and justified only when the computed cost exceeds the budget stated in the eval plan AND the cheaper levers below were considered and costed [own]. **Priority traces stay at 100%** at any rate: negative user feedback, human handoff, conflict, any L1 failure. Other cost levers: judge observations instead of whole traces, a cheaper judge model [LF] -- a new judge model means recalibration (section 6, rule 6).
 4. Every human review batch includes a random slice, not only flagged traces: selection signals miss failures, and user feedback misses what users never report [HF].
@@ -184,7 +184,7 @@ The method is tool-neutral. The self-made column is [own] and unverified as a cl
 | Golden-set files | `golden/capability.jsonl` and `golden/regression.jsonl` per section 4, versioned |
 | Check scripts | L1 assertions, tool-call and permission checks, seeded fault-injection stub |
 | Judge prompts + calibration report | prompt text, model version, temperature, label source, split sizes, TPR/TNR with the positive class named, dev vs test, date |
-| Sizing | any artifact that does not apply is listed as `N/A — <reason>` (no side-effecting tools → no fault stub; no multi-turn → no simulated user), never padded in [own] |
+| Sizing | any artifact that does not apply is listed as `N/A — <reason>` (no tools at all → no fault stub; read-only tools keep the stub and drop only the duplicated-side-effect outcome; no multi-turn → no simulated user), never padded in [own] |
 | Run report | versions (agent, model, prompts, golden set, judges); each metric with n and CI; pass^k; ERR with denominator; unacceptable outcomes; forbidden calls; failing case ids with transcript refs; gate verdict; what was not run and why |
 
 ## Red Flags

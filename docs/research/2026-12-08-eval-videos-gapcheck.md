@@ -1,6 +1,6 @@
 # Eval videos: transcript vs conspect gap check (2026-12-08)
 
-Sources: Just AI talk (youtube bAhtR-bzC8Q), Arize AI evals (MltkRz94SWA), harness engineering (mv9kfF_kJd0), five shifts in AI engineering (CoIxe4aGCpg). Conspects: the operator's notes Videos/. Transcripts: host-project workspace/transcripts/evals/. Russian, as delivered.
+Sources: Just AI talk (youtube bAhtR-bzC8Q), Arize AI evals (MltkRz94SWA), harness engineering (mv9kfF_kJd0), five shifts in AI engineering (CoIxe4aGCpg). Conspects: the operator's notes Videos/. Transcripts: kept outside this repository. Russian, as delivered.
 
 Прочитал все четыре транскрипта целиком (дубли строк в субтитрах схлопнул). Конспекты Just AI и Arize точные и почти полные: пропусков мало, ошибок почти нет. Таймкоды ниже в формате ч:мм:сс. В конспектах «00:14» означает 14-ю минуту.
 
@@ -56,4 +56,4 @@ Sources: Just AI talk (youtube bAhtR-bzC8Q), Arize AI evals (MltkRz94SWA), harne
 - **Безопасность и RAG:** нет инъекций и red-teaming, нет метрик retrieval и faithfulness.
 - **Мок сбоев технически:** как внедрять, кто управляет сбоем, детерминированность инъекции.
 
-Файлы: `/path/to/host-project/workspace/transcripts/evals/*.txt` и `/path/to/notes/Videos/`. Ничего не создавал и не правил.
+Файлы: транскрипты и конспекты лежат вне репозитория плагина. Ничего не создавал и не правил.

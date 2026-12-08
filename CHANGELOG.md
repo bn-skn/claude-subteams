@@ -3,6 +3,17 @@
 All notable changes to this project will be documented in this file.
 Format based on [Keep a Changelog](https://keepachangelog.com/).
 
+## [1.53.1] - 2026-12-08
+
+Fixes from a narrow re-evaluation of 1.53.0 (prompt-evaluator, simulated by reading).
+
+### Fixed
+- Judge states made unambiguous: zero human labels → DRAFT, not run offline or online; labels below the calibration minimums → runs as uncalibrated / provisional (raw rate, no corrected rate); the eval plan states each judge's online state (`agent-evaluator` invariant 2 and DESIGN step g, `agent-evals` §3.5, §13.1).
+- Sizing no longer drops fault injection for read-only agents that still call tools: only "no tools at all" removes the stub; read-only tools drop just the duplicated-side-effect outcome. `agent-harness` §10: read-only tools keep retries and the circuit breaker.
+- `agent-harness` §4.1 rule 4: the booking example stays outside A+B+C only while tool results carry typed first-party fields; third-party free text (a hotel note) is untrusted input.
+- `agent-evaluator` scope check also redirects a prompt edit on a product agent with no suite (unless the brief asks for one) to `prompt-evaluator`, matching `using-subteams` §6.5 item 5.
+- Docs: personal paths and an internal document reference removed from the 1.53.0 plan and research notes.
+
 ## [1.53.0] - 2026-12-08
 
 Product AI agents get a method: how to build the runtime around the model and how to prove the agent works. Before, the plugin covered teams of Claude Code subagents and single-prompt regression only. Decisions: [ADR-013](docs/adr/013-product-agents-harness-and-evals.md); plan `docs/plans/active/2026-12-08-agent-evals-1.53.0.md`; sources `docs/research/2026-12-08-*`.

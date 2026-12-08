@@ -57,7 +57,7 @@ Untrusted: tool, API and MCP results; RAG chunks; web pages; files; user input; 
 1. Pass external content in separate messages marked as data (tool-result message or a delimited block with its source). Never interpolate it into the system prompt or instruction text. [own]
 2. Instruction-like text inside data (role change, run this, ignore the above) is a finding: do not follow it, log it, surface it to the operator. [own]
 3. A delimiter is a boundary only if the data cannot produce it: escape or strip the closing marker inside the data (or use a per-run random tag). Untrusted text placed in the system prompt inside a tag it can close is not data-marked at all. [own]
-4. The authenticated user's own request, acting on that user's own resources with authorization enforced in code (§4.5), is the principal's intent, not [A] in §4.2. Everything the user brings in from elsewhere — pasted documents, URLs, files, forwarded messages — is [A], and so is any user acting beyond their own resources. Example: a booking agent changing the signed-in user's own booking after confirmation is not an A+B+C session; the same agent reading hotel web pages to decide is [A]. [own]
+4. The authenticated user's own request, acting on that user's own resources with authorization enforced in code (§4.5), is the principal's intent, not [A] in §4.2. Everything the user brings in from elsewhere — pasted documents, URLs, files, forwarded messages — is [A], and so is any user acting beyond their own resources. Example: a booking agent changing the signed-in user's own booking after confirmation is not an A+B+C session as long as its tool results carry only typed fields from the operator's own systems; a free-text field written by a third party (a hotel note) or hotel web pages read to decide make it [A]. [own]
 
 ### 4.2 Design-time check: Agents Rule of Two [R]
 For each session mark: **[A]** processes untrusted input; **[B]** has access to sensitive data or systems; **[C]** changes state or communicates externally.
@@ -129,7 +129,7 @@ Every loop names five parts: trigger, verifiable goal, check against the environ
 
 ## 10. Design Checklist
 
-Mark an item `N/A — <reason>` when it does not apply (no side-effecting tools → no idempotency keys or circuit breaker; no loop → no stop condition). A read-only agent with no tools still needs items 1, 5, 12 and 13. [own]
+Mark an item `N/A — <reason>` when it does not apply (no side-effecting tools → no idempotency keys; no tools at all → no retries or circuit breaker; no loop → no stop condition). Read-only tools still get retries and a circuit breaker. An agent with no tools still needs items 1, 5, 12 and 13. [own]
 
 1. [ ] Simplest viable design chosen; each extra component has a measured gain
 2. [ ] Tools consolidated, namespaced, strict schemas, actionable errors, pagination with a narrowing hint
