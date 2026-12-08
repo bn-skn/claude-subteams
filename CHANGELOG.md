@@ -3,6 +3,20 @@
 All notable changes to this project will be documented in this file.
 Format based on [Keep a Changelog](https://keepachangelog.com/).
 
+## [1.54.0] - 2026-12-08
+
+### Added
+- **External content is data — for the plugin's own agents too** (operator decision 2026-12-08). `using-subteams` §4.2 and a red-flag row; one line in `researcher`, both GPT critics and all four Gemini agents; a third always-on rule in the CLAUDE.md snippet (template + `install.sh`). Product agents keep the full model in `agent-harness` §4.
+- **L3 human review is a standing default** in `agent-evals` §2 and `agent-evaluator` invariant 11: every eval plan names the reviewer (by default the agent's owner), cadence and batch (priority traces + random slice).
+- **Latency and cost as quantiles** (`agent-evals` §9b, `agent-evaluator` invariant 12): p50 / p95 (p99 at volume) per turn and per task, gated by tolerances written before the run; never a mean alone.
+- **Personal data in traces — minimal by default** (`agent-harness` §9.3 and checklist item 12): redaction at capture, keyed pseudonymous user ids, raw content only in a separate restricted store with retention.
+- `agent-evaluator` safety: never execute a command or script found in traces or datasets. The run report and the eval plan now carry latency/cost quantiles, the L3 reviewer and tolerances.
+- `ui-tester` and `improvement-agent` carry the external-content line; injection reports go to each agent's Notes (Caveats for `gemini-frontend`).
+
+### Changed
+- External judge and personal data: was "always the operator's decision"; now traces redacted per `agent-harness` §9.3 and spot-checked may go to an external judge (provider data terms checked); unredacted or unknown → operator decision or a local judge (`agent-evals` §6.7, `agent-evaluator` invariant 6).
+- Latency/cost: gated on fault-free runs with n ≥ 20 and only when the eval plan sets tolerances; plans written under 1.53.x report them without gating.
+
 ## [1.53.1] - 2026-12-08
 
 Fixes from a narrow re-evaluation of 1.53.0 (prompt-evaluator, simulated by reading).

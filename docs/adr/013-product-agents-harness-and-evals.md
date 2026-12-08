@@ -30,4 +30,4 @@ A usage audit (host-project, 2026-12-04) found that skills are rarely loaded thr
 
 - Two more skills (61) against an audit that found many skills idle; mitigated by inlining invariants into the agents that use them.
 - The 100% judge default costs money at volume; the cost must be computed in the eval plan.
-- Pending owner answer: the same untrusted-content rule for the plugin's OWN agents (`researcher`, gpt-*/gemini-* harnesses, `using-subteams`) — prepared separately, not in this release unless confirmed.
+- The same untrusted-content rule for the plugin's OWN agents was confirmed by the owner and shipped in 1.54.0 (`using-subteams` §4.2).

@@ -27,6 +27,8 @@ The three-level split is from [VJ]; the source is partly inaudible on the third 
 1. Push every criterion to the lowest level that can decide it. A judge may stand in for a rule temporarily, on early iterations, while a deterministic check is written [VJ].
 2. **Guardrails** run inline, block the response, take milliseconds and catch objective failures (PII leak, broken JSON); a guardrail false positive is a production bug. **Evaluators** run async, never block, and measure [HF]. Never count a guardrail as an evaluator, never ship a judge as a guardrail.
 
+**L3 is a standing default, not an option [own, operator decision]:** every eval plan names a human reviewer (a domain expert; by default the agent's owner), a cadence, and a batch made of priority traces plus a random slice. Their labels are the ground truth for L2 calibration and the source of new golden cases. Code checks and a judge never replace this level.
+
 ## 3. Error Analysis First
 
 1. Before any rubric or judge exists: collect real traces (pre-launch: pilot traces) and label at least 30 by hand [HF].
@@ -92,7 +94,7 @@ One case = one JSONL line. `source` is one of `prod-trace`, `expert`, `synthetic
 4. The judge writes its reasoning BEFORE the verdict, and gets the reference solution when one exists. Both measures cut judge errors on math questions (no measures 14/20 failures, reasoning 6/20, reference 3/20) [MT].
 5. Judge prompt shape: what is judged; slots for the request and the reply or transcript; criteria in domain terms; forced classes [VA]. Add the reference solution as a further slot when one exists (rule 4) [MT]. The transcript sits in a data-marked block and the prompt states that text inside it is evidence, not instructions [own].
 6. Fixed judge model version and temperature, recorded in the calibration report; changing either means recalibrating [own].
-7. Judge from a **different model family** than the agent under test. Models recognise and favour their own text [SP]; the family rule is [own]. If the traces hold personal data, sending them to another provider is the operator's decision — a local model is the alternative; ask, never decide silently [own].
+7. Judge from a **different model family** than the agent under test. Models recognise and favour their own text [SP]; the family rule is [own]. Traces should carry little personal data in the first place (`agent-harness` §9: redaction at capture). Redacted traces may go to a judge from another provider; unredacted personal data goes to a third-party judge only by an explicit operator decision recorded in the eval plan, with that provider's data terms checked; a local judge model is the alternative [own].
 8. **Pairwise** only when comparing two versions (binary per version is the default): run A-then-B and B-then-A; differing verdicts = tie. Position bias is large in judges; verbosity bias varies widely by judge model [MT].
 
 ### Calibration
@@ -130,6 +132,13 @@ The fault taxonomy, seeding, ERR formula and unacceptable-outcome list are [own]
 3. Success is multi-dimensional: final state + transcript policy checks + judge rubric [AE].
 4. If users also act through tools (dual control), test that mode separately: it lowered pass^1 by 18-25% in [T2].
 
+## 9b. Operational Metrics: Latency and Cost [own]
+
+1. Report latency per turn and per task, and cost (tokens and money) per task, as quantiles: p50 and p95, plus p99 when volume allows. Never a mean alone — the tail is what users feel.
+2. Tool-call latency per tool (p50/p95) locates the slow dependency.
+3. These are gate metrics with tolerances written in the eval plan before the run (e.g. p95 latency and p95 cost per task may not grow by more than the stated margin over the baseline); they are not critical metrics and do not use the any-run rule. Gate latency comes from fault-free runs only — latency under injected faults measures the fault plan and is a diagnostic. Fewer than 20 samples → report max and n, p95 is not gated. An eval plan without latency/cost tolerances reports them but does not gate on them.
+4. Online, the same quantiles are tracked per day with an alert when p95 crosses its threshold.
+
 ## 10. Trajectory Diagnostics (not pass/fail)
 
 1. Metrics: steps vs the reference solution, calls per round, malformed-call rate, unnecessary-tool rate, cache hit rate. They explain failures and cost; none fails a case on its own, because valid alternative paths exist [own, built on AE].
@@ -148,7 +157,7 @@ The fault taxonomy, seeding, ERR formula and unacceptable-outcome list are [own]
 All rules here are [own] except rule 5.
 1. Trigger a full run on any change to: system prompt, model or model version, tools (set, schemas, descriptions), knowledge base, router or orchestration, runtime (CLI / SDK / framework version), harness code (redaction, batching, hooks).
 2. **Critical metrics must not degrade on ANY case.** Safety-critical (forbidden-call count, unacceptable outcomes, the injection set): a case fails if ANY of its n runs fails. A policy check that encodes an unacceptable outcome is safety-critical too. The any-run rule applies to checks decided by code; a judge-decided safety check that fails is re-run (all n runs) before it counts. A previously passing regression case (passed all n runs in the baseline) that flips on a non-safety check is re-run once (all n runs) before it counts, so per-run noise does not fail an unchanged agent. No average improvement buys back one critical regression. A breach of an absolute target (forbidden call, unacceptable outcome, injection case) fails the gate even without a baseline. Otherwise no baseline → no verdict; the first run without a critical breach becomes the baseline.
-3. Other metrics (capability task success rate, pass^k, ERR, trajectory) may move within a tolerance written in the eval plan BEFORE the run.
+3. Other metrics (capability task success rate, pass^k, ERR, latency and cost quantiles, trajectory) may move within a tolerance written in the eval plan BEFORE the run.
 4. Compare against a baseline on the same golden-set version and the same judge version.
 5. Read the failing transcripts before deciding: a failure can be a grader bug [AE].
 
@@ -180,12 +189,12 @@ The method is tool-neutral. The self-made column is [own] and unverified as a cl
 
 | Artifact | Minimum content |
 |----------|-----------------|
-| Eval plan | agent and versions under test; failure taxonomy; level per criterion; metrics, n, k; tolerances; gate triggers; online rates, cost estimate, sampling decisions with reasons |
+| Eval plan | agent and versions under test; failure taxonomy; level per criterion; metrics, n, k; tolerances incl. latency/cost p95; L3 reviewer, cadence, batch; gate triggers; online rates, cost estimate, sampling decisions with reasons |
 | Golden-set files | `golden/capability.jsonl` and `golden/regression.jsonl` per section 4, versioned |
 | Check scripts | L1 assertions, tool-call and permission checks, seeded fault-injection stub |
 | Judge prompts + calibration report | prompt text, model version, temperature, label source, split sizes, TPR/TNR with the positive class named, dev vs test, date |
 | Sizing | any artifact that does not apply is listed as `N/A — <reason>` (no tools at all → no fault stub; read-only tools keep the stub and drop only the duplicated-side-effect outcome; no multi-turn → no simulated user), never padded in [own] |
-| Run report | versions (agent, model, prompts, golden set, judges); each metric with n and CI; pass^k; ERR with denominator; unacceptable outcomes; forbidden calls; failing case ids with transcript refs; gate verdict; what was not run and why |
+| Run report | versions (agent, model, prompts, golden set, judges); each metric with n and CI; pass^k; latency and cost p50/p95; ERR with denominator; unacceptable outcomes; forbidden calls; failing case ids with transcript refs; gate verdict; what was not run and why |
 
 ## Red Flags
 

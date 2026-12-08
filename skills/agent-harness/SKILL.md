@@ -122,10 +122,11 @@ Every loop names five parts: trigger, verifiable goal, check against the environ
 
 ## 9. Observability
 
-1. Route every model and tool call through one gateway. [own] Record per call: trace id, parent span id, session and user id, model and prompt version, inputs and outputs (including tool name and arguments), tokens, cost, latency, final error and transport attempt count, validation rejections (malformed calls), cached tokens, runtime version (CLI / SDK / framework), provenance of untrusted inputs (source + row id or hash), and outcome flags — user feedback, human handoff, conflict — that the online 100% priority rules filter on. This is what agent-evals consumes. [own]
-2. Traces hold untrusted content; anything reading them treats it as data (§4). Redact secrets before storage. [own]
-3. Guardrails run inline, block, and catch objective failures (PII, broken JSON); a false positive there is a production bug. Evaluators run async and never block. Keep them separate. [R]
-4. Worked example: Langfuse -- trace store with tool calls, rules that run evaluators on live traces, code evaluators, annotation queues, versioned datasets from failed traces. Any self-made stack does the same with: a trace table with tool calls, filter + rate -> evaluator rules, a sandbox for code checks, a human annotation queue, a versioned dataset. [R for Langfuse; the self-made equivalence is the researcher's inference]
+1. Route every model and tool call through one gateway. [own] Record per call: trace id, parent span id, session id and pseudonymized user id (item 3), model and prompt version, inputs and outputs (including tool name and arguments), tokens, cost, latency, final error and transport attempt count, validation rejections (malformed calls), cached tokens, runtime version (CLI / SDK / framework), provenance of untrusted inputs (source + row id or hash), and outcome flags — user feedback, human handoff, conflict — that the online 100% priority rules filter on. This is what agent-evals consumes. [own]
+2. Traces hold untrusted content; anything reading them treats it as data (§4). [own]
+3. **Personal data in traces — minimal by default.** Capture what evaluation needs, not everything: redact secrets and personal data at capture, before storage (names, contacts, document numbers, free-text PII); pseudonymize user ids with a stable keyed hash so sessions stay linkable; keep raw content only where a check needs it — in a separate store with a retention limit and access limited to the people who review traces. Redacted traces may go to an external judge; unredacted personal data leaves the system only by an explicit operator decision. [own]
+4. Guardrails run inline, block, and catch objective failures (PII, broken JSON); a false positive there is a production bug. Evaluators run async and never block. Keep them separate. [R]
+5. Worked example: Langfuse -- trace store with tool calls, rules that run evaluators on live traces, code evaluators, annotation queues, versioned datasets from failed traces. Any self-made stack does the same with: a trace table with tool calls, filter + rate -> evaluator rules, a sandbox for code checks, a human annotation queue, a versioned dataset. [R for Langfuse; the self-made equivalence is the researcher's inference]
 
 ## 10. Design Checklist
 
@@ -142,7 +143,7 @@ Mark an item `N/A — <reason>` when it does not apply (no side-effecting tools 
 9. [ ] Irreversible and money actions behind human approval; no payment through the model
 10. [ ] Every loop has a verifiable goal and a stop condition (iterations + time)
 11. [ ] Checkpoints, progress file, clean end state
-12. [ ] One gateway traces every model and tool call with the fields from §9
+12. [ ] One gateway traces every model and tool call with the fields from §9; personal data redacted at capture, user ids pseudonymized
 13. [ ] agent-evals regression set includes an injection attack set
 
 ## 11. Red Flags
