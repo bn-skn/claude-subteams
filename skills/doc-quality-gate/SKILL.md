@@ -32,7 +32,7 @@ Examples: new function/endpoint/route/module added, new config option, new depen
 1. CHANGELOG.md entry for any user-visible or release-relevant feature; AND a BACKLOG.md status update if the work was tracked there (mark the item done). When both apply, update both — updating only one is the common miss. (Internal-only plumbing that is not release-relevant may skip CHANGELOG; say so in your stop message.)
 2. Extend the descriptive section of SYSTEM.md (or equivalent) if the architecture changed.
 3. Decision-context block only if the implementation involved a non-obvious choice (see decision-context skill).
-4. If the project keeps the subteams spec and roadmap (`<!-- subteams:roadmap -->`): the roadmap item the change closes is flipped to DONE and the SPEC lines whose behavior changed are updated, in the same change (`living-plan` §7).
+4. If the project keeps the subteams spec and roadmap (`<!-- subteams:roadmap -->`): the roadmap item the change closes and the SPEC lines whose behavior changed are updated in the same change, per `living-plan` §7 Land (DONE with date and commit, Rollup recomputed).
 5. Doc-map entry — see section 2.5 (any new tracked doc requires it, independent of class).
 
 ### Class 3 — Architectural

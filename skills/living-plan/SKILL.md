@@ -97,7 +97,7 @@ Above the per-feature plans sit two project files. Together they answer "what do
 
 **Lifecycle.**
 1. **Create** — a project without them gets the offer once, before its first Standard or Full task (`using-subteams` §11); accepted → the orchestrator writes them in-context from the code, docs and plans that exist, marking unknowns `**TBD — unresolved**`; declined → `<!-- subteams:roadmap none -->` in `CLAUDE.md` and no further offers.
-2. **Plan** — a new plan names its roadmap item; a new item is added to the right milestone and sector first.
+2. **Plan** — a plan for scheduled work names its roadmap item; a newly scheduled item is added to the right milestone and sector first. Fixes and unscheduled work get no item.
 3. **Land** — the change that closes an item flips it to `— DONE` with date and commit, recomputes the milestone's Rollup row, and updates the SPEC lines whose described behavior changed (planned `[ ]` → shipped `[x]`, edited or removed when no longer true). Same change, not a later sweep.
 4. **Validate** — `scripts/check-plan.sh` checks a marked `docs/ROADMAP.md` like an IMPL-PLAN: sentinel gone, a Rollup table, a status token on every item.
 

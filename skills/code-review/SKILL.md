@@ -176,7 +176,7 @@ These should be fixed in the current session but do not block an intermediate co
 - SOLID violations that will make the next change painful
 - Test gaps on edge cases
 
-**Action:** Fix them. Add a test for each fix. Re-run the suite.
+**Action:** Fix them. Add a test for each fix. Re-run the suite. A logic fix is re-checked on the delta like a critical one (`using-subteams` §6, Review of fixes).
 
 ### Suggestions — Discuss with User
 

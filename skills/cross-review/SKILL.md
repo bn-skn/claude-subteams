@@ -203,7 +203,7 @@ cat "$WORK/out.json"
 6. NEVER run cross-review as a default commit gate.
 7. MUST keep model and effort sourced from the Codex config (`~/.codex/config.toml`) or the `CROSS_REVIEW_MODEL` / `CROSS_REVIEW_EFFORT` env vars — those are the single source of truth for both (the no-hardcode mandate is in Rule 1).
 8. NEVER allow Codex to write to the repository — read-only sandbox always.
-9. MUST cap review rounds at 1-2 — no Claude↔GPT debate loops.
+9. MUST cap cross-model rounds at 1-2 — no Claude↔GPT debate loops. Native delta rounds on fixes follow `using-subteams` §6 Review of fixes (up to three).
 10. MUST end every `codex exec` with `< /dev/null`; MUST NOT apply that redirect to the Gemini lane (`agy-run.sh` takes the prompt on stdin). Rationale and measurement: §2.
 
 ## 9. Agent Reference
