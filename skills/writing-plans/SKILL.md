@@ -7,11 +7,7 @@ description: Use when you have a spec or requirements for a multi-step task, bef
 
 ## Overview
 
-Write comprehensive implementation plans assuming the engineer has zero context for our codebase and questionable taste. Document everything they need to know: which files to touch for each task, code, testing, docs they might need to check, how to test it. Give them the whole plan as bite-sized tasks. DRY. YAGNI. Adversarial testing (default) or TDD (optional, user choice). Frequent commits.
-
-Assume they are a skilled developer, but know almost nothing about our toolset or problem domain. Assume they do not know good test design very well.
-
-**Announce at start:** "I'm using the writing-plans skill to create the implementation plan."
+A plan fixes WHAT gets built and how we will know it is right: which files change and why, the interfaces between them, the acceptance criteria and the tests that prove them. It does not contain the implementation — the developer agent writes the code, and the plan is defended (Full pipeline Step 3) on its decisions, not on drafted code. Write it for a skilled engineer who knows nothing about this codebase or domain. DRY. YAGNI. Adversarial testing by default, TDD when the user asks.
 
 **Context:** If using the Full pipeline, create a feature branch (or worktree for parallel work) before writing code.
 
@@ -41,16 +37,11 @@ This structure informs the task decomposition. Each task should produce self-con
 
 **Optional: TDD** — if the user explicitly requests TDD, follow the red-green-refactor cycle: write the failing test first, implement minimal code to pass, then refactor. Only use TDD when the user asks for it.
 
-In both approaches, every task MUST include test steps with complete test code.
+In both approaches, every task names its test cases — the behavior, edge cases and failure paths each test must pin down — not the test code.
 
-## Bite-Sized Task Granularity
+## Task Granularity
 
-**Each step is one action (2-5 minutes):**
-- "Write the implementation code" - step
-- "Run it to verify it compiles/loads" - step
-- "Write the adversarial tests" - step
-- "Run tests and verify they pass" - step
-- "Commit" - step
+A task is one coherent change a developer can finish and verify in one dispatch: a module, a function with its callers, a migration with its rollback. Smaller is better when it lets tasks run in parallel (disjoint write sets); larger is fine when splitting would leave a task that cannot be verified on its own.
 
 ## Plan Document Header
 
@@ -76,62 +67,31 @@ In both approaches, every task MUST include test steps with complete test code.
 ### Task N: [Component Name]
 
 **Files:**
-- Create: `exact/path/to/file.py`
-- Modify: `exact/path/to/existing.py:123-145`
-- Test: `tests/exact/path/to/test.py`
+- Create: `exact/path/to/file.py` — what it is responsible for
+- Modify: `exact/path/to/existing.py:123-145` — what changes and why
+- Test: `tests/exact/path/to/test_file.py`
 
-- [ ] **Step 1: Write the implementation**
+**Interface:** the signatures, types, data shapes or messages other tasks rely on — exact names (`parse_order(raw: bytes) -> Order`, raises `OrderError`). Code only where a fragment is the clearest way to fix a contract (a type, a schema, a regex).
 
-```python
-def function(input):
-    return expected
-```
+**Acceptance:**
+- [ ] observable behavior 1 — how it is checked
+- [ ] edge case / failure path — expected outcome
 
-- [ ] **Step 2: Verify it compiles/loads**
+**Tests:** the cases that prove the acceptance lines (happy path, boundaries, invalid input, concurrency where relevant). Command: `pytest tests/exact/path/to/test_file.py`.
 
-Run: `python -c "from module import function"`
-Expected: No errors
-
-- [ ] **Step 3: Write adversarial tests**
-
-```python
-def test_specific_behavior():
-    result = function(input)
-    assert result == expected
-
-def test_edge_case_empty_input():
-    with pytest.raises(ValueError):
-        function("")
-
-def test_boundary_condition():
-    result = function(MAX_VALUE)
-    assert result == expected_boundary
-```
-
-- [ ] **Step 4: Run tests to verify they pass**
-
-Run: `pytest tests/path/test.py -v`
-Expected: PASS
-
-- [ ] **Step 5: Commit**
-
-In a project with a test contract, first run the using-subteams §6.7 sequence: `subteams-tests status` → the agents it names (ui-tester → test-engineer; the orchestrator dispatches them — an implementer subagent cannot) → `subteams-tests run --all-auto` → stage → `subteams-tests status` again.
-
-```bash
-git add tests/path/test.py src/path/file.py
-git commit -m "feat: add specific feature"
-```
+**Notes:** constraints, patterns to follow (file:line of an existing example), what NOT to touch.
 ````
+
+Commits are not plan steps: the orchestrator commits after the pipeline's review and test gates (using-subteams §6.7, Critical Rule 1).
 
 ## No Placeholders
 
-Every step MUST contain the actual content an engineer needs. These are **plan failures** — NEVER write them:
-- "TBD", "TODO", "implement later", "fill in details"
-- "Add appropriate error handling" / "add validation" / "handle edge cases"
-- "Write tests for the above" (without actual test code)
-- "Similar to Task N" (repeat the code — the engineer may be reading tasks out of order)
-- Steps that describe what to do without showing how (code blocks required for code steps)
-- References to types, functions, or methods not defined in any task
+Every task carries what a developer needs to start without guessing. These are **plan failures**:
+- "TBD", "TODO", "implement later", "fill in details" (an acceptance criterion that is genuinely unknown is marked `**TBD — unresolved**` and asked about — `living-plan`)
+- "Add appropriate error handling" / "add validation" / "handle edge cases" — name which errors, which inputs, which cases
+- "Write tests for the above" without the cases
+- "Similar to Task N" — repeat what matters; tasks may be read out of order
+- References to types, functions or methods no task defines
 
 ## Risks & Nuances Section (Mandatory)
 
@@ -166,10 +126,9 @@ Three sections are added to the plan ONLY when a specific risk-trigger fires. Th
 When in doubt **about the trigger itself** — is this feature user-facing? does this change touch the schema? — treat that one section as required (the same bias-toward-review the pipeline uses). General uncertainty about the task is NOT a trigger and never justifies adding all three. Never invent a trigger to justify a section the task does not need.
 
 ## Remember
-- Exact file paths always
-- Complete code in every step — if a step changes code, show the code
+- Exact file paths, exact interface names
+- Acceptance criteria and test cases in every task — the implementation is the developer's
 - Exact commands with expected output
-- DRY, YAGNI, adversarial testing by default, frequent commits
 
 ## Self-Review
 
@@ -179,7 +138,7 @@ After writing the complete plan, look at the spec with fresh eyes and check the 
 
 1. **Spec coverage:** Skim each section/requirement in the spec. Can you point to a task that implements it? List any gaps.
 2. **Placeholder scan:** Search your plan for red flags — any of the patterns from the "No Placeholders" section above. Fix them.
-3. **Type consistency:** Do the types, method signatures, and property names you used in later tasks match what you defined in earlier tasks? A function called `clearLayers()` in Task 3 but `clearFullLayers()` in Task 7 is a bug.
+3. **Interface consistency:** Do the types, method signatures, and property names you used in later tasks match what you defined in earlier tasks? A function called `clearLayers()` in Task 3 but `clearFullLayers()` in Task 7 is a bug.
 
 If you find issues, fix them inline. No need to re-review — just fix and move on. If you find a spec requirement with no task, add the task.
 
