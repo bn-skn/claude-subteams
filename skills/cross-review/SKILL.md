@@ -21,9 +21,9 @@ description: "Orchestrates parallel GPT + Claude critics to break model-monocult
 
 **How the model is selected:**
 
-- **Default:** whatever model the Codex CLI is configured to use (`~/.codex/config.toml`). Both agent files do NOT pass `-m` unless `CROSS_REVIEW_MODEL` is set, so Codex uses its own configured default natively.
+- **Default:** whatever model the Codex CLI is configured to use (`~/.codex/config.toml`). Both GPT critics call `scripts/codex/run.sh`, which does NOT pass `-m` unless `CROSS_REVIEW_MODEL` is set, so Codex uses its own configured default natively.
 - **Optional pin:** set `CROSS_REVIEW_MODEL=<model>` in the environment to lock a specific model for both agents at once, without any agent file edits.
-- **Effort:** same idiom as the model above — the agents pass `-c model_reasoning_effort` only when `CROSS_REVIEW_EFFORT` is set; otherwise they pass nothing and Codex applies whatever its own config resolves (`model_reasoning_effort`, profile-scoped keys included). No TOML parsing in the plugin, no forced fallback. To control depth, set `model_reasoning_effort` in your Codex config (recommended `high` or above) or set `CROSS_REVIEW_EFFORT=<level>` to override per run.
+- **Effort:** same idiom as the model above — the runner passes `-c model_reasoning_effort` only when `CROSS_REVIEW_EFFORT` is set; otherwise it passes nothing and Codex applies whatever its own config resolves (`model_reasoning_effort`, profile-scoped keys included). No TOML parsing in the plugin, no forced fallback. To control depth, set `model_reasoning_effort` in your Codex config (recommended `high` or above) or set `CROSS_REVIEW_EFFORT=<level>` to override per run.
 
 ```
 # Optional overrides — only set these if you want to deviate from Codex CLI defaults
@@ -45,16 +45,16 @@ CROSS_REVIEW_EFFORT=high              # override effort; unset → Codex uses it
 | — | significant | **high** |
 | — | worth-considering | **medium** |
 
-**Invocation invariant — every `codex exec` call ends with `< /dev/null`.** Scope is `codex` ONLY, and a new `codex exec` call MUST carry it too. **Do NOT generalize this to other CLIs: the Gemini lane is the opposite** — `scripts/gemini/agy-run.sh` reads the prompt FROM stdin (`PROMPT=$(cat)`), so `review.sh` / `design-critic.sh` pipe into it, and `agy-run.sh < /dev/null` exits 2 with `пустой промпт`. Redirecting stdin there kills the third lane outright. Without it `codex exec` blocks forever on `Reading additional input from stdin...` when launched from a tool that leaves stdin open with no EOF — which is exactly how an agent's Bash tool launches it. The failure has no error and no output: the lane simply never returns. Measured 06.10.2026: one cross-review lane burned ~50 minutes this way before the agent diagnosed it; the retry with `< /dev/null` completed normally. A hang is worse than a crash here — a crashed lane reports `cross-review-unavailable` and the pipeline moves on, a hung one silently eats the whole review budget. Two caveats: `codex exec review` documents `-` as «read prompt from stdin», so a call written that way would get a silently empty prompt from the redirect — don't combine them; and the redirect closes the KNOWN hang trigger, not the class, so wrap the call in `timeout` if you need a hard ceiling (the sibling lane does: `scripts/gemini/agy-run.sh` runs `timeout "$TIMEOUT" agy`, and that script's own header carries the mirror-image lesson — agy eats stdin even in a subcommand).
+**Invocation invariant — every `codex exec` call runs with `< /dev/null`.** For the two GPT critics it lives in one place, `scripts/codex/run.sh` (plus a `timeout` ceiling, `CROSS_REVIEW_TIMEOUT`, default 900 s); a hand-written call (§4, §5) carries it too. Without it Codex blocks forever on `Reading additional input from stdin...` when launched from an agent's Bash tool (stdin open, no EOF): no error, no output, the lane never returns (measured 06.10.2026, ~50 min lost). Never combine it with `-` (read prompt from stdin). Scope is `codex` ONLY — **the Gemini lane is the opposite:** `scripts/gemini/agy-run.sh` reads the prompt FROM stdin, so `agy-run.sh < /dev/null` exits 2 (`пустой промпт`) and kills the third lane.
 
 **Maintenance note:** To upgrade the model or change reasoning effort, edit your Codex CLI config (`~/.codex/config.toml`) — the critics inherit both automatically, exactly as Codex resolves them (profiles included); no plugin edit needed. Use `CROSS_REVIEW_MODEL` / `CROSS_REVIEW_EFFORT` only to pin model/effort temporarily. Verify the configured model and effort with:
 ```bash
-codex exec -c model_reasoning_effort=high -s read-only --skip-git-repo-check "Return your model name and reasoning effort level as JSON." < /dev/null
+codex exec -s read-only --skip-git-repo-check "Return your model name and reasoning effort level as JSON." < /dev/null
 ```
 
 **Gemini lane model policy (differs from Codex by design):** `gemini-code-reviewer` passes `--model` explicitly with the strongest available Gemini, auto-detected from `agy models` by `scripts/gemini/agy-run.sh -r` (tier Pro > Flash > other, then highest version, then effort High > Medium > Low; overrides: `CROSS_REVIEW_GEMINI_MODEL=<display label>` for this lane, `GEMINI_PRO_MODEL=<display label>` for all Gemini lanes). If detection fails the lane runs on the settings default and reports `DEGRADED`. It is not inherited from config because agy's own settings default is the fast Flash tier — right for the analyst role, too shallow for review when a stronger Gemini exists — and agy has no per-role config. agy accepts ONLY display labels; slugs are silently ignored (the agent log-verifies the actual model after every call). There is no separate effort env — effort is part of the label.
 
-**Agents implementing this policy:** `agents/gpt-code-reviewer.md` · `agents/gpt-devils-advocate.md` · `agents/gemini-code-reviewer.md` (third lane when agy is available and a cross-review runs — §1.8)
+**Agents implementing this policy:** `agents/gpt-code-reviewer.md` · `agents/gpt-devils-advocate.md` (both through `scripts/codex/run.sh`: fixed role prompt + JSON schema inside the script, the caller passes only the target; exit codes in its header) · `agents/gemini-code-reviewer.md` (third lane when agy is available and a cross-review runs — §1.8)
 
 ## 3. Trigger: `/cross-review`
 
@@ -63,7 +63,7 @@ codex exec -c model_reasoning_effort=high -s read-only --skip-git-repo-check "Re
 Dispatch the FULL critic set in parallel — both model families together — for complete cross-model coverage:
 1. Claude critics: `code-reviewer` + `devils-advocate`.
 2. GPT critics: `gpt-code-reviewer` + `gpt-devils-advocate`.
-3. All four receive the same diff/file context. Write sets are empty — all read-only.
+3. All four receive the same diff/file context. Write sets are empty — all read-only. The GPT briefs also carry `Runner: <this plugin's root>/scripts/codex/run.sh` (the skill's base directory is the plugin's `skills/cross-review/`) — a subagent's shell may not have `CLAUDE_PLUGIN_ROOT`, and the agent's cache fallback picks the newest installed copy, not necessarily this one.
 
 When a cross-review runs, dispatch all four. Do not drop GPT critics to conserve quota — full coverage is the point of a cross-review.
 
@@ -104,11 +104,11 @@ When any requested lane degraded (Codex OR Gemini), the orchestrator MUST carry 
 
 On the Full pipeline's Step 3 (`using-subteams`), the same cross-model machinery applies to the **plan document** instead of a diff:
 
-1. **GPT lane:** dispatch `gpt-devils-advocate` with the plan file as read-only input — it challenges the design/plan, not code (the agent takes a plan as a valid target; see `agents/gpt-devils-advocate.md`).
+1. **GPT lane:** dispatch `gpt-devils-advocate` with the plan file as read-only input — it challenges the design/plan, not code (the agent passes the plan path as the runner's `--target`; the brief carries the `Runner:` line as in §3.1; see `agents/gpt-devils-advocate.md`).
 2. **Gemini lane:** DIRECT call — `"${CLAUDE_PLUGIN_ROOT}/scripts/gemini/agy-run.sh"` with the plan file and a plan-critique prompt, `-o <file>` for on-disk output where `<file>` is a UNIQUE per-run path (`mktemp`-style — parallel lanes writing a static name clobber each other). Use `agy-run.sh` (the generic runner), NOT `review.sh` — the review script materializes a git diff, which a plan document is not. **Output contract:** the prompt MUST demand the same findings JSON the code lane uses (`{"findings":[{"severity":"critical|high|medium|low","target":...,"issue":...}],"summary":...}`) so results enter the shared severity normalization; empty or non-JSON output → `gemini-plan-unavailable` degradation per §6.4, never hand-waved into the merge.
 3. **Merge, severity, escalation:** identical to §2 (severity normalization) and §3.2 (critical/blocking from either family → human decision). Native critics stay PRIMARY; cross-model findings are additive and never override them.
 4. **Report:** reuse the §3.3 sections, marked "plan defense" (Escalated / High-Confidence / Claude-Only / GPT-Only / Gemini-Only). A degraded lane is stated in the summary — a silent skip must never read as a clean plan.
-5. **Loop-back (bounded, re-reviewed):** if the critics surface an unknown (unfamiliar API, questionable pattern, unweighed alternative), the orchestrator returns to `live-research` / `researcher`, resolves it, and updates the plan. A materially updated plan gets its CHANGED sections re-defended (that re-defense completes the round) — research must never become a bypass that ships an unreviewed plan mutation straight to implementation. Hard cap: 2 rounds total, mirroring the review-round cap in §8 Critical Rule 9. If the unknown is still unresolved at the cap, record it and escalate to the human before implementation — do not proceed silently.
+5. **Loop-back (bounded, re-reviewed):** if the critics surface an unknown (unfamiliar API, questionable pattern, unweighed alternative), the orchestrator returns to `live-research` / `researcher`, resolves it, and updates the plan. A materially updated plan gets its CHANGED sections re-defended by devils-advocate (plus architecture-guard when it raised the issue) — the cross-model lanes are not re-run on a re-defense round, including for an issue raised only by GPT or Gemini (`using-subteams` §6, Review of fixes); that re-defense completes the round — research must never become a bypass that ships an unreviewed plan mutation straight to implementation. Hard cap: 2 rounds total, mirroring the review-round cap in §8 Critical Rule 9. If the unknown is still unresolved at the cap, record it and escalate to the human before implementation — do not proceed silently.
 
 ## 4. Trigger: `/rescue`
 
@@ -138,44 +138,32 @@ codex exec "${MODEL_FLAG[@]}" "${EFFORT_FLAG[@]}" \
 
 The two named GPT critics (`gpt-code-reviewer`, `gpt-devils-advocate`) are the standing pairs. For any other specialist role — security-auditor, test-engineer, architecture-guard, design-critic, prompt-evaluator — you can cross-check on GPT using the same invocation pattern. This is opt-in: the user asks for it explicitly (e.g., "cross-check the security audit on GPT"), not a default step.
 
-**Generic pattern:**
+**Generic pattern** — the conventions of `scripts/codex/run.sh` (the standing critics' runner) with your own role mandate and schema: availability check, flags only when the env is set, read-only sandbox, `timeout`, `< /dev/null`, one validation path for non-zero exit and empty/invalid JSON:
 
 ```bash
-# Run availability check first (same as standing critics)
-command -v codex || { echo "codex not on PATH"; exit 0; }
-codex login status | grep -q "Logged in" || { echo "codex not authenticated"; exit 0; }
+command -v codex >/dev/null || { echo "Status: cross-review-unavailable (codex not on PATH)"; exit 0; }
+codex login status 2>&1 </dev/null | grep -q "Logged in" || { echo "Status: cross-review-unavailable (codex not authenticated)"; exit 0; }  # status prints to stderr
 
-SCHEMA_FILE=$(mktemp /tmp/gpt-generic-schema-XXXXXX.json)
-OUTPUT_FILE=$(mktemp /tmp/gpt-generic-out-XXXXXX.json)
-
+WORK=$(mktemp -d "${TMPDIR:-/tmp}/gpt-generic-XXXXXX"); trap 'rm -rf "$WORK"' EXIT
 # Define a schema appropriate for the specialist role
-cat > "$SCHEMA_FILE" << 'SCHEMA'
+cat > "$WORK/schema.json" << 'SCHEMA'
 {"type":"object","properties":{"findings":{"type":"array","items":{"type":"object","properties":{"severity":{"type":"string","enum":["critical","high","medium","low"]},"target":{"type":"string"},"issue":{"type":"string"},"why_claude_might_miss":{"type":"string"}},"required":["severity","target","issue","why_claude_might_miss"]}},"summary":{"type":"string"}},"required":["findings","summary"]}
 SCHEMA
 
-MODEL_FLAG=()
-[ -n "${CROSS_REVIEW_MODEL:-}" ] && MODEL_FLAG=(-m "$CROSS_REVIEW_MODEL")
-# Reasoning effort: pass CROSS_REVIEW_EFFORT when set, else nothing so Codex reads its own config.
-EFFORT_FLAG=()
-[ -n "${CROSS_REVIEW_EFFORT:-}" ] && EFFORT_FLAG=(-c model_reasoning_effort="$CROSS_REVIEW_EFFORT")
+MODEL_FLAG=(); [ -n "${CROSS_REVIEW_MODEL:-}" ] && MODEL_FLAG=(-m "$CROSS_REVIEW_MODEL")
+EFFORT_FLAG=(); [ -n "${CROSS_REVIEW_EFFORT:-}" ] && EFFORT_FLAG=(-c model_reasoning_effort="$CROSS_REVIEW_EFFORT")
 
-codex exec "${MODEL_FLAG[@]}" "${EFFORT_FLAG[@]}" \
-  -s read-only \
-  --output-schema "$SCHEMA_FILE" \
-  -o "$OUTPUT_FILE" \
+TMO=(); command -v timeout >/dev/null && TMO=(timeout -k 10 "${CROSS_REVIEW_TIMEOUT:-900}")  # no timeout binary → no ceiling
+"${TMO[@]}" codex exec "${MODEL_FLAG[@]}" "${EFFORT_FLAG[@]}" \
+  -s read-only --output-schema "$WORK/schema.json" -o "$WORK/out.json" \
   "<Role mandate for this specialist — e.g., 'You are a security auditor...' — plus the files/diff to examine. Ask for findings the Claude specialist is statistically likely to miss from a different training distribution. Return JSON matching the schema.>" \
   < /dev/null
 RC=$?
-
-if [ "$RC" -ne 0 ]; then
-  echo "Status: cross-review-unavailable"
-  echo "Reason: codex exit $RC. Claude specialist findings stand alone."
-  rm -f "$SCHEMA_FILE" "$OUTPUT_FILE"
+if [ "$RC" -ne 0 ] || ! jq -e 'type == "object"' "$WORK/out.json" >/dev/null 2>&1; then
+  echo "Status: cross-review-unavailable — codex exit $RC or empty/invalid JSON. Claude specialist findings stand alone."
   exit 0
 fi
-
-cat "$OUTPUT_FILE"
-rm -f "$SCHEMA_FILE" "$OUTPUT_FILE"
+cat "$WORK/out.json"
 ```
 
 **Rules for generic invocations:**
@@ -186,7 +174,7 @@ rm -f "$SCHEMA_FILE" "$OUTPUT_FILE"
 
 ## 6. Fallback and Reliability
 
-1. If `codex` is not on PATH, not authenticated, exits non-zero, **hangs without returning** (the known trigger is a missing `< /dev/null` — see §2; a hang produces no error and no output, so it looks like a slow model rather than a failure), OR exits zero but returns empty/invalid output (died mid-generation): skip GPT critics, log the reason, run Claude critics only. The agents validate the structured output after a zero exit and downgrade to `cross-review-unavailable` when it is empty or non-JSON — a mid-run collapse is reported loudly, never mislabeled as findings. NEVER block the main pipeline — Claude critics are always sufficient to proceed.
+1. If `codex` is not on PATH, not authenticated, exits non-zero, **hangs without returning** (the known trigger is a missing `< /dev/null` — see §2; a hang produces no error and no output, so it looks like a slow model rather than a failure), OR exits zero but returns empty/invalid output (died mid-generation): skip GPT critics, log the reason, run Claude critics only. The runner `scripts/codex/run.sh` caps the call with `timeout` and validates the structured output after a zero exit; the agents downgrade any non-zero runner exit to `cross-review-unavailable` — a mid-run collapse is reported loudly, never mislabeled as findings. NEVER block the main pipeline — Claude critics are always sufficient to proceed.
 2. Do NOT auto-retry a failed Codex call — a non-zero exit means skip and report, not loop on the same call.
 3. For awareness, not as a limit: ChatGPT Plus uses a 5-hour shared bucket across CLI and web. Run the full critic set whenever cross-review fires — do not ration GPT calls. If the human reports ChatGPT being throttled, pause Codex calls and notify; that is a reaction to a real signal, never a pre-emptive cap.
 4. **Gemini lane fallback (same shape as Codex):** `agy` missing, unauthenticated, non-zero exit, timeout, tool soft-deny, or zero-exit-but-empty/invalid-JSON → the agent returns `gemini-review-unavailable` with the reason; the review proceeds on Claude (+GPT) findings. **Notification is mandatory, not optional:** the degradation line goes into the merged report AND into the orchestrator's final user-facing summary. No auto-retry (single timeout retry inside the agent only). Gemini runs on a consumer-preview quota that can change without warning — treat repeated unavailability as a signal to tell the operator, not something to quietly absorb.
@@ -202,7 +190,7 @@ rm -f "$SCHEMA_FILE" "$OUTPUT_FILE"
 | Auto-retrying Codex after a non-zero exit | Looping on a failed call wastes it and can cascade errors | Log unavailable, proceed with Claude critics, notify human |
 | Treating GPT findings as a superset of Claude findings | Different models miss different things; neither is complete | Use intersection for confidence, union for coverage |
 | Skipping availability check before Codex call | Network or auth failure will produce a cryptic error mid-review | Always run `command -v codex && codex login status` first |
-| Calling `codex exec` without `< /dev/null` | Codex blocks forever on `Reading additional input from stdin...` when the caller leaves stdin open with no EOF — which is how an agent's Bash tool launches it. No error, no output: the lane never returns and silently eats the whole review budget (measured 06.10.2026, ~50 min) | End every `codex exec` with `< /dev/null`. Do NOT generalize to the Gemini lane — `agy-run.sh` reads the prompt FROM stdin and dies on that redirect |
+| Calling `codex exec` without `< /dev/null` | Codex blocks forever on `Reading additional input from stdin...` when the caller leaves stdin open with no EOF — which is how an agent's Bash tool launches it. No error, no output: the lane never returns and silently eats the whole review budget (measured 06.10.2026, ~50 min) | Run the two critics through `scripts/codex/run.sh` (the redirect lives there); end every hand-written `codex exec` (§4, §5) with `< /dev/null`. Do NOT generalize to the Gemini lane — `agy-run.sh` reads the prompt FROM stdin and dies on that redirect |
 | Letting Codex write to the repo during /rescue | Codex operates in read-only sandbox; changes must be reviewed | Always use `-s read-only`; implement fixes yourself after human confirmation |
 
 ## 8. Critical Rules
