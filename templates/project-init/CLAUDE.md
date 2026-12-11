@@ -48,6 +48,7 @@ See the plugin for the current agent roster.
 | Backlog | `docs/BACKLOG.md` |
 | Changelog | `docs/CHANGELOG.md` |
 | System journal + decisions | `docs/SYSTEM.md` |
+| Spec and roadmap (once accepted, `living-plan` §7) | `docs/SPEC.md`, `docs/ROADMAP.md` |
 | Active plans | `docs/plans/active/` |
 | Completed plans | `docs/plans/completed/` |
 | Architecture decision records | `docs/adr/` |

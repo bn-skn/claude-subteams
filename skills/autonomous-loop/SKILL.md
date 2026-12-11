@@ -69,7 +69,7 @@ Repeat while the grant is alive and open items remain:
    - `scripts/autonomy-check.sh --checkpoint` (scope/caps + script-authored `AUTONOMY_CHECKPOINT:` audit line).
    The deterministic exit codes are the gate, not your judgment. A checkpoint you cannot show output for did not happen.
 4. **Branch on the result:**
-   - **Green** (all exit 0, no critical or important review finding open, the last delta round clean) → flip the item to `[x]`, update the Rollup, go to the next item.
+   - **Green** (all exit 0, no critical or important review finding open, the last delta round clean) → flip the item to `[x]`, update the Rollup (and the subteams `docs/ROADMAP.md` / `docs/SPEC.md` when the item closes a roadmap item, `living-plan` §7), go to the next item.
    - **Red** → **one** fix attempt (re-dispatch with the failure evidence), then re-run the checkpoint. Second red on the same item → **blocker-checkpoint**: stop the loop, classify per the `## Autonomy Mode` failure table, hand to the operator. (Two strikes here vs the interactive three in `using-subteams` §6.8 — deliberate: an unattended run earns a stricter fuse.)
 
 ## Plan Rewriting (living-plan bounds)

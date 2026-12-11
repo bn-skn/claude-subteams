@@ -185,7 +185,7 @@ kept moving (5 tries) · `12` suites red / nothing to check · `13` ff refused (
 changes, git op in progress) · `14` test weakening / contract change unjustified · `15` agent receipts missing ·
 `16` preflight · `75` gate-lock timeout. Main only ever gets a tested tree. A service living in the main checkout
 (a bot): `CLAUDE_SUBTEAMS_MAIN_OWNER=1`, else `worktree-guard` denies its edits once a peer is live (Bash writes are
-not caught). Claims mode lands by hand: §7.5.
+not caught). Claims mode lands by hand: `multi-instance` §7.5.
 
 Worktrees: `claude -w <name> [--tmux]` creates `.claude/worktrees/<name>/` on branch `worktree-<name>`
 and copies gitignored files listed in `.worktreeinclude` (a Claude Code feature — a manual

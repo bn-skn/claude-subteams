@@ -23,6 +23,7 @@ Unhobbling revision: fewer obligations that cost subagent rounds, the same safet
 - `using-subteams` §4.1 and §6.6 hold the verification core (from `verification-gate`): provenance, anti-hedge, materiality, the iron law and the claim → proof table (with "Requirements met"); the skill description triggers on completion claims.
 - **Autonomy Mode** moved verbatim from `executing-plans` into `autonomous-loop`, which now triggers on any explicit autonomy grant in the current message. A looped run keeps its per-item review floor.
 - Red Flags rows agree with the Section 6 calibration.
+- Spec and roadmap are named where a project meets them: the CLAUDE.md snippet (and its README excerpt, with the `<!-- subteams:roadmap none -->` decline line), the `project-init` doc map, the `project-scaffold` hand-off (a pointer to the one-time offer, not a second creation path), the `doc-quality-gate` feature class and the `autonomous-loop` Green step.
 
 ### Removed
 - Skills `orchestrator-briefing`, `verification-gate`, `executing-plans`, `subagent-driven-dev` — content folded into `using-subteams` (§1.2, §4.1, §6.6, §6.8) and `autonomous-loop`; every reference repointed.
