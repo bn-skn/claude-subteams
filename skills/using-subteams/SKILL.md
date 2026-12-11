@@ -45,13 +45,32 @@ When the deliverable is a **document** (spec, requirements, plan, report, analys
 2. **Never shrink a document with a subagent.** Compression is the most expensive agent mode: the agent reads the whole file, makes dozens to hundreds of small edits, and re-reads around each one. If the artifact overran its budget, rewrite it yourself in one pass — that beats trimming on both cost and coherence.
 3. **Split a document across writers only when the parts do not have to be stitched.** Parallel authors of one document diverge on names, thresholds, and identifiers, and reconciling them costs more than the writing did. Parallel writers are allowed in exactly one case: the parts ship as separate files that never merge. If they merge, one writer — no matter how large the document. Parallelize the research feeding that writer instead.
 
-**Scope is strict:** this covers a document a human reads as the product — spec, requirements/TZ, client report, proposal. It does NOT apply to code, tests, config, or to a subagent's report back to you (that is an output contract — see `orchestrator-briefing`). Internal process artifacts — plans, ADRs, briefs, review findings — carry the budget their own skill defines; never stop to ask the user for a page count on those.
+**Scope is strict:** this covers a document a human reads as the product — spec, requirements/TZ, client report, proposal. It does NOT apply to code, tests, config, or to a subagent's report back to you (that is an output contract — see 1.2). Internal process artifacts — plans, ADRs, briefs, review findings — carry the budget their own skill defines; never stop to ask the user for a page count on those.
 
 Measured on a 2026-08-28 requirements run: five parallel writers plus stitching plus two compression passes burned ~2.8M subagent tokens and exhausted the session limit twice; ~1.8M of that was producing excess and then removing it. Compression makes the agent re-read the file around every edit — that is what makes trimming cost more than the writing did. The independent review in the same run cost 231K and surfaced schema defects that would otherwise have shipped. Review is not the expensive part — unbudgeted volume is.
 
 **Ownership principle:** If you delegated and the result is wrong, YOU are responsible. You chose the agent, wrote the brief, reviewed the output. "The subagent got it wrong" is never an excuse — you signed off on the work.
 
 **Verification principle:** Read every file a subagent changed. Run every command a subagent claims to have run. Check every path a subagent references. Subagents are smart, but they hallucinate. Trust but verify — every time.
+
+### 1.2 Briefing a subagent
+
+A subagent does not see this conversation. Write the brief for a capable colleague who walked in today: they can figure things out, but only if you say where to look and what matters.
+
+```
+Task:    what exactly to do — specific and actionable; the full task text, not a pointer to a plan file
+Context: why, what the user decided, constraints, research findings they need
+Files:   exact paths (line numbers where useful); in another repository or a worktree — its absolute root
+Rails:   docs the subagent must read before acting — docs/CONVENTIONS.md, docs/ARCHITECTURE.md, the active plan — when they exist; "(none)" otherwise, never an invented path
+Scope:   what to do AND what not to touch
+```
+
+- **Output format belongs to the agent.** Every plugin agent has its own output contract in its file (developer: `implemented | blocked | questions`; code-reviewer: `pass | issues-found`; ui-tester and test-engineer: a bare `Status:` first line that the commit gate parses). Do not paste a competing template into their brief. A general-purpose agent without a contract: ask for status, changes, verification output, questions, notes.
+- **Model and tools come from the agent's frontmatter**; choose the agent, not a tool list. Model choice: `model-selection`.
+- **Ambiguous requirements → ask the user before delegating.** A subagent's questions you cannot answer from context go to the user (Section 9).
+- **Follow-ups:** an answer or a small correction goes to the same agent by `SendMessage` while it is addressable — it keeps its context. A new agent gets the full brief again, never a delta.
+- **Parallel agents never share a file they write.** List each agent's write set before dispatch; overlap → serialize or split. Shared read-only files are fine. In multi-instance worktree mode, give the subagent your worktree's absolute path and tell it to edit only there; it never lands (`multi-instance`).
+- Do not forward the user's raw message as a brief (Critical Rule 6).
 
 ## 2. Default Agents Quick Reference
 
@@ -317,7 +336,7 @@ The one description of how a change is tested before it is committed — Standar
 1. **Find.** `subteams-tests --diff <base>` lists the project's suites, which changed files are UI, code, or tests, and which suites to run or skip. `opt-in` and `live` suites are never run automatically — they are named as skipped in the final answer.
 2. **Decide who is needed.** Stage the change and run `subteams-tests status`: it names what the commit gate will require for exactly the staged content — suite runs, a ui-tester check, a test-engineer check (nothing staged → it evaluates the working tree, as `git add -A` would commit it). The gate itself checks the tree the commit will record: the same thing when you stage and then run a plain `git commit`; with `-a`, `<paths>` or `--amend` the two can differ. Per group (UI → ui-tester, logic → test-engineer): within the small-change threshold of the last check by that agent (or of the anchor set when the group first passed as a small change) → no agent; above it → the agent is needed. Docs only or tests only → no agent, suites still run. Follow `status`; never split commits. A change with no UI and no logic never gets either agent.
 3. **Order: ui-tester → test-engineer → final `subteams-tests run --all-auto` → stage → `subteams-tests status` → commit.** Sequential, never parallel: each check is bound to the content the agent saw, and one agent's edits void the other's suite runs.
-4. **Brief.** The base ref. ui-tester: the changed screens, plus a URL only when the contract has no usable `app` — never a start command. test-engineer: the changed modules and the risk. Work in another repository than the session's: give its absolute root — an agent's check counts there only if its transcript names that absolute path. Each agent answers with a first line `Status: …`; read it, then read the evidence it reports. Do not add an output template to their briefs (`orchestrator-briefing` exception) — the commit gate parses their own first line.
+4. **Brief.** The base ref. ui-tester: the changed screens, plus a URL only when the contract has no usable `app` — never a start command. test-engineer: the changed modules and the risk. Work in another repository than the session's: give its absolute root — an agent's check counts there only if its transcript names that absolute path. Each agent answers with a first line `Status: …`; read it, then read the evidence it reports. Do not add an output template to their briefs (1.2) — the commit gate parses their own first line.
 5. **Act on the status.**
    - `issues-found` → fix what this change broke (a pre-existing failure goes to the user — item 6), and treat the fix as a new change: review it per Section 6 if it is logic, re-dispatch whatever `subteams-tests status` asks for, rerun `--all-auto`.
    - The e2e layer is required only when a `run: auto` suite of kind `e2e` covers at least one changed UI file through its `paths` (a suite without `paths` covers every file); with no such suite, ui-tester's live review with recorded screenshots (≥2) is the whole check.
@@ -409,12 +428,11 @@ When a subagent returns questions that the orchestrator cannot answer from avail
 2. Add your own context about why these questions matter.
 3. Present to user: *"My [agent-name] working on [task] has questions I cannot answer from our discussion:"*
 4. List the questions clearly.
-5. After user answers, re-brief a FRESH subagent instance with the full brief + answers.
+5. After the user answers, send the answers to the same subagent with `SendMessage` while it is still addressable; otherwise brief a new one with the full brief + answers (1.2).
 
 **What not to do:**
 - Do not guess answers to avoid "bothering" the user. Wrong answers waste more time than questions.
 - Do not suppress subagent questions because they seem "obvious." If the subagent asked, the context was insufficient.
-- Do not send a follow-up message to the same subagent. Subagents are stateless. Always re-brief from scratch.
 
 ### Orchestrator Self-Escalation
 
@@ -506,7 +524,7 @@ These rules hold on every task; skipping one is a defect in the work, not a shor
 
 1. Do not commit before the pipeline passes (tsc, review, tests). A green pipeline is the minimum bar, not the goal.
 2. Do not spawn more than 3 subagents for a single task without making the user aware. Subagent sprawl wastes tokens and creates coordination overhead. ui-tester and test-engineer dispatched per Section 6.7 — on Standard too — are sanctioned on top of the reviewers and do not count toward this line.
-3. Use the orchestrator-briefing protocol (see orchestrator-briefing skill) before every Agent tool call. No brief = no subagent.
+3. Brief every subagent per 1.2 (task, context, files, rails, scope) before the Agent tool call. No brief = no subagent.
 4. Use model-selection guidance when choosing sonnet vs opus. When uncertain, opus.
 5. Check the context-management skill when the session is getting long. Do not let context pressure degrade your output quality.
 6. Do not forward the user's raw message as a subagent brief. You are the translator between human intent and agent instructions.

@@ -58,7 +58,7 @@ Every agent MUST have:
 
 1. **Frontmatter** — name, description, model, tools list.
 2. **System prompt** — role, task, constraints, output format.
-3. **Output format** — standardized structure matching orchestrator-briefing: Task, Status, Rails read, Changes, Verification, Questions, Notes.
+3. **Output format** — the standardized structure from `subagent-prompt-design` §3: Task, Status, Rails read, Changes, Verification, Questions, Notes.
 4. NEVER create an agent without all three components defined.
 
 ```
@@ -107,7 +107,7 @@ Before dispatching any agent:
 
 1. NEVER let specialists communicate directly — orchestrator mediates all.
 2. NEVER pass raw conversation history to agents — summarize.
-3. ALWAYS use the standardized output format from orchestrator-briefing (Task, Status, Rails read, Changes, Verification, Questions, Notes).
+3. ALWAYS use the standardized output format from `subagent-prompt-design` §3 (Task, Status, Rails read, Changes, Verification, Questions, Notes).
 4. MUST log every agent dispatch and result for debugging.
 5. NEVER nest agents deeper than 3 levels.
 6. ALWAYS match model selection to task complexity.

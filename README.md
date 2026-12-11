@@ -206,7 +206,6 @@ All 61 skills (auto-loaded on demand by description match; `using-subteams` load
 | Sub-team | Skill | Description |
 |---|---|---|
 | core | `using-subteams` | Orchestrator meta-skill — methodology, pipeline, red flags. Loaded at session start. |
-| core | `orchestrator-briefing` | Subagent communication protocol. Use before every Agent tool call. Now includes a mandatory `Rails:` briefing field (conventions/architecture docs + active plan) and a `Rails read:` output-contract line. |
 | core | `model-selection` | Guide for choosing sonnet vs opus per task type. |
 | core | `context-gaps` | Noticing that context is missing and fetching from the right source: gap classification (shared past / code / outside world), calibration, "similar-by-words is not one fact", "empty result is not proof of absence". |
 | core | `delivering-to-user` | The recipient pass before an expensive delivery — document, render, diff, subagent output. Includes the raw-output exception and progress signalling. Message SHAPE is deliberately not here: see CHANGELOG 1.44.0. |
