@@ -104,6 +104,6 @@ Above the per-feature plans sit two project files. Together they answer "what do
 **Rules.**
 1. **Touch only what the change touched.** Never back-fill or rewrite sectors the change did not affect; an unknown stays `TBD`, never invented.
 2. **The SPEC describes behavior someone verified** — tests, a review or a run — not intent. Planned behavior is `[ ]` and links the roadmap.
-3. **One sector vocabulary.** SPEC sections and ROADMAP sectors use the same names.
+3. **One sector vocabulary.** SPEC sections and ROADMAP sectors use the same names; cross-cutting non-functional requirements are the sector `NFR`.
 4. **Cheap by design.** No extra agent and no extra round: the orchestrator updates at plan time, the doc-agent (Full Step 10) or the orchestrator (Standard, at commit) at landing. Lightweight changes touch them only when they close an item.
 

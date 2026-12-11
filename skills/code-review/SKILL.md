@@ -165,7 +165,7 @@ These BLOCK the commit. No exceptions, no deferral.
 - Breaking changes to public APIs without migration path
 - Missing tests for critical business logic
 
-**Action:** Fix the code. Re-run tests. code-reviewer (plus the native reviewer that raised it) re-checks the fix on the delta, repeated until a delta round is clean, at most three rounds (`using-subteams` §6, Review of fixes). Do not commit until resolved.
+**Action:** Fix the code. Re-run tests. code-reviewer (plus the native reviewer that raised it) re-checks the fix on the delta, repeated until a delta round is clean, at most three rounds — no cap inside an autonomous loop (`using-subteams` §6, Review of fixes; `autonomous-loop`). Do not commit until resolved.
 
 ### Important — Fix Now
 

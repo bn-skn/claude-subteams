@@ -7,7 +7,7 @@
 <!--
   Living requirements spec (living-plan §7) — the project's ТЗ that stays true: what the product must do
   NOW, plus what is planned, sector by sector. Each line is a requirement someone can check. Updated in the same change that alters described behavior — not rewritten from scratch.
-  [x] = shipped and true today. [ ] = planned (link the roadmap item). A line that stops being true is
+  [x] = shipped and verified (tests, a review or a run). [ ] = planned (link the roadmap item). A line that stops being true is
   edited or removed in the same change. Never describe behavior nobody verified; unknown → **TBD — unresolved**.
   Design rationale lives in ADRs (docs/adr/), structure in docs/ARCHITECTURE.md — link, do not copy.
   Remove the STATUS sentinel once filled in.
@@ -31,10 +31,10 @@
 
 ## Non-functional requirements
 
-<cross-cutting, measurable: performance, reliability, security, data retention, compatibility>
+<cross-cutting, measurable: performance, reliability, security, data retention, compatibility. In docs/ROADMAP.md this is the sector `NFR`>
 
 - [x] <requirement with a number or a check> — <how it is verified>
-- [ ] <target not yet met> — roadmap: M<n>
+- [ ] <target not yet met> — roadmap: M<n> / NFR
 
 ## Interfaces
 
