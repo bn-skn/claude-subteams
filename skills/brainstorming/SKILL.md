@@ -190,7 +190,7 @@ Present these questions to the user. Discuss any that surface real concerns. Adj
    - `docs/ARCHITECTURE.md`: fill the real layers, components, data flow, and a `## Decision Records` section listing each accepted ADR as `- [ADR-NNN: Title](adr/NNN-title.md)`.
    - `docs/CONVENTIONS.md`: fill the real stack, naming, structure, and limits that the interview established.
    - Every non-obvious architectural choice in either doc must trace to an ADR (provenance link) **or** be marked `**TBD — unresolved**`. Never invent a value to fill a blank.
-3. **Remove every stub marker.** Delete the sentinel line `> STATUS: TEMPLATE — not yet populated` and any remaining `<PLACEHOLDER>` / `<STACK>` / `<FRAMEWORKS>` / template comments only once the section holds a real decision or an explicit `**TBD — unresolved**`. The gate (`scripts/check-arch-docs.sh`, enforced before IMPLEMENT — see `using-subteams` and `verification-gate`) fails while any marker remains, so a half-filled doc is caught mechanically rather than slipping through.
+3. **Remove every stub marker.** Delete the sentinel line `> STATUS: TEMPLATE — not yet populated` and any remaining `<PLACEHOLDER>` / `<STACK>` / `<FRAMEWORKS>` / template comments only once the section holds a real decision or an explicit `**TBD — unresolved**`. The gate (`scripts/check-arch-docs.sh`, enforced before IMPLEMENT — see `using-subteams` Step 4.5) fails while any marker remains, so a half-filled doc is caught mechanically rather than slipping through.
 
 **The two failure modes this prevents:**
 

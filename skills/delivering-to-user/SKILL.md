@@ -1,6 +1,6 @@
 ---
 name: delivering-to-user
-description: "Use before an expensive delivery to a human — a client document, a rendered page or image, a generated asset, a diff, a report, or a subagent's output you are about to pass on. One deliberate pass as the recipient: right question answered, nothing invented, no internal scaffolding leaking, visual artifact actually viewed. Also covers progress signalling during long work. Raw handover is allowed when asked for it — but never unread, and broken output gets one line above it. Do NOT use it as a substitute for correctness verification (verification-gate) or independent review (code-review, cross-review)."
+description: "Use before an expensive delivery to a human — a client document, a rendered page or image, a generated asset, a diff, a report, or a subagent's output you are about to pass on. One deliberate pass as the recipient: right question answered, nothing invented, no internal scaffolding leaking, visual artifact actually viewed. Also covers progress signalling during long work. Raw handover is allowed when asked for it — but never unread, and broken output gets one line above it. Do NOT use it as a substitute for correctness verification (using-subteams 6.6) or independent review (code-review, cross-review)."
 ---
 
 # Delivering to the User — The Recipient Pass
@@ -18,7 +18,7 @@ description: "Use before an expensive delivery to a human — a client document,
 2. **Is anything in it invented?** Facts you did not verify are labeled as unverified or removed.
 3. **Is internal machinery leaking?** Agent chatter, scratch reasoning, TODO markers, placeholder text, template fragments — strip them.
 4. **Is it complete?** Truncated output, an artifact referenced but not attached, a promise made and not fulfilled in the same message.
-5. **Does the artifact itself look right?** If it renders (page, image, diagram, PDF), you must have looked at it — see `verification-gate`, Visual Verification.
+5. **Does the artifact itself look right?** If it renders (page, image, diagram, PDF), you must have looked at it — see `using-subteams` 6.6.
 6. **Is the register right for this recipient?** An internal note and a client-facing document are not the same document.
 
 ## 3. When the User Asks for the Raw Output
@@ -32,7 +32,7 @@ description: "Use before an expensive delivery to a human — a client document,
 
 1. The recipient pass is self-review by the author — it catches leakage, incoherence, and wrong-target answers.
 2. It does NOT replace independent review by a separate reviewer for significant work (`code-review`, `cross-review`).
-3. It does NOT replace correctness verification (`verification-gate`). Order: verify it is TRUE → have it reviewed if significant → recipient pass → deliver.
+3. It does NOT replace correctness verification (`using-subteams` 6.6). Order: verify it is TRUE → have it reviewed if significant → recipient pass → deliver.
 
 ## 5. Progress During Long Work
 
@@ -64,7 +64,7 @@ description: "Use before an expensive delivery to a human — a client document,
 
 ## 8. Related Skills
 
-- `verification-gate` — correctness and visual evidence; runs BEFORE the recipient pass.
+- `using-subteams` 6.6 — correctness and visual evidence; runs BEFORE the recipient pass.
 - `code-review` / `cross-review` — independent review for significant work; this pass does not replace it.
 - The Self-Check section of each agent — the subagent's own check before returning to the orchestrator; this skill is the last step before a human. They do not replace each other.
 - `context-gaps` — makes sure the answer is built on real context rather than an invented one.

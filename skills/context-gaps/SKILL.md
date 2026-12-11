@@ -53,7 +53,7 @@ description: "Use when the user refers to something as already known — a proje
 
 1. Empty recall means "this phrasing missed", not "this never happened".
 2. Before saying "I have no record of that": run more query variations, then check the knowledge base as a separate source.
-3. Report the outcome honestly — "not found after N variations" is a different claim from "it does not exist". State which one you mean (see `verification-gate`, Claim Provenance).
+3. Report the outcome honestly — "not found after N variations" is a different claim from "it does not exist". State which one you mean (see `using-subteams` 4.1, claim provenance).
 
 ## 7. Red Flags
 
@@ -78,7 +78,7 @@ description: "Use when the user refers to something as already known — a proje
 
 ## 9. Related Skills
 
-- `verification-gate` — how to state what you fetched: TRUSTED vs UNVERIFIED, and never hedging a verified fact.
+- `using-subteams` 4.1 — how to state what you fetched: TRUSTED vs UNVERIFIED, and never hedging a verified fact.
 - `live-research` — the protocol for outside-world gaps about libraries and APIs before coding.
 - `systematic-debugging` — owns its own research step; this skill does not override it.
 - `context-management` — the other half of context: window pressure, checkpoints, handoffs. Different job.

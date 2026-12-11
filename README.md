@@ -224,7 +224,6 @@ All 61 skills (auto-loaded on demand by description match; `using-subteams` load
 | execution | `parallel-dispatch` | Run 2+ independent tasks concurrently without shared state or sequential dependencies. |
 | execution | `finishing-branch` | Decide how to integrate completed work — merge, PR, or cleanup. |
 | execution | `receiving-review` | Verify and triage review feedback with technical rigor before implementing it. |
-| execution | `verification-gate` | Evidence before "done": run verification commands, backups, doc/compile/visual checks. Authoritative home of the honesty invariant — claim provenance, tool-failure honesty. |
 | execution | `systematic-debugging` | Reproduce → root-cause → fix → verify, before proposing any fix. |
 | execution | `self-optimization` | Iterative improve-test-deploy cycle for prompts, skills, and CLAUDE.md. |
 | docs | `decision-context` | Mandatory Decision / Why / Alternatives / Risks / Linked block for every non-trivial change. Companion to `adr-tracker`. |
@@ -268,7 +267,7 @@ All 61 skills (auto-loaded on demand by description match; `using-subteams` load
 
 ## Agents
 
-Every agent below carries a built-in honesty invariant right after "Who You Are" in its prompt — claim provenance (TRUSTED / ATTRIBUTED / UNVERIFIED), anti-hedge, tool-failure honesty, and a materiality threshold for when research is required. Authoritative detail lives in the `verification-gate` skill.
+Every agent below carries a built-in honesty invariant right after "Who You Are" in its prompt — claim provenance (TRUSTED / ATTRIBUTED / UNVERIFIED), anti-hedge, tool-failure honesty, and a materiality threshold for when research is required. Authoritative detail lives in `using-subteams` §4.1.
 
 | Agent | Model | Role |
 |---|---|---|
