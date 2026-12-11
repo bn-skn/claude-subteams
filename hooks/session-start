@@ -153,7 +153,7 @@ if [ "${_mi_mode:-off}" != "off" ] && command -v jq >/dev/null 2>&1; then
         [ "${_mi_prune:-0}" -gt 0 ] && echo "[subteams:multi-instance] $_mi_prune linked worktree(s) already merged into ${CLAUDE_SUBTEAMS_LAND_TARGET:-main} — review with: subteams-land --prune --dry-run"
       fi
     else
-      echo "Protocol (see the multi-instance skill): claim files before editing them (coord.sh claim --id $_mi_id <path> [<path>...], all-or-nothing per call); do NOT edit a file another live instance has claimed; commit under the commit-lock; send/receive handoffs via the mailbox. Claims are advisory — they bind cooperating instances, not external editors."
+      echo "Protocol (see the multi-instance skill, claims-mode.md): claim files before editing them (coord.sh claim --id $_mi_id <path> [<path>...], all-or-nothing per call); do NOT edit a file another live instance has claimed; commit under the commit-lock; send/receive handoffs via the mailbox. Claims are advisory — they bind cooperating instances, not external editors."
     fi
     if [ "${GIT_OPTIONAL_LOCKS:-}" != "0" ]; then
       echo "[subteams:multi-instance] Tip: export GIT_OPTIONAL_LOCKS=0 to avoid stale .git/index.lock from background git polling across worktrees."
