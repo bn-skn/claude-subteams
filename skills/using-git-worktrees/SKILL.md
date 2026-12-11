@@ -374,8 +374,7 @@ the `git worktree`/lock plumbing it doesn't cover.
 
 **Called by:**
 - **claude-subteams:brainstorming** - when design is approved and implementation follows
-- **claude-subteams:subagent-driven-dev** - before executing any tasks
-- **claude-subteams:executing-plans** - before executing any tasks
+- **claude-subteams:using-subteams** §6.8 - before executing any plan tasks
 
 **Pairs with:**
 - **claude-subteams:finishing-branch** - for cleanup after work complete

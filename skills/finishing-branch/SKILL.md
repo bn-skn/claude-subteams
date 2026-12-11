@@ -152,8 +152,7 @@ git worktree remove <worktree-path>
 ## Integration
 
 **Called by:**
-- **claude-subteams:subagent-driven-dev** - After all tasks complete
-- **claude-subteams:executing-plans** - After all batches complete
+- **claude-subteams:using-subteams** §6.8 - After all plan tasks complete
 
 **Pairs with:**
 - **claude-subteams:using-git-worktrees** - Cleans up worktree created by that skill

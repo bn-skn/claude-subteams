@@ -84,7 +84,7 @@ Scope:   what to do AND what not to touch
 | 6 | doc-agent | sonnet | Read, Write, Edit, Bash, Grep, Glob | Doc freshness after code changes | Updated docs + diff summary |
 | 7 | researcher | opus | Read, Grep, Glob, WebSearch, WebFetch | Uncertain technology, unfamiliar APIs, deep research | Research summary + recommendations |
 | 8 | security-auditor | opus | Read, Grep, Glob, Bash | Security-sensitive changes, secrets, auth, crypto | Vulnerability report + severity |
-| 9 | developer | sonnet | Read, Write, Edit, Bash, Grep, Glob | Implementation tasks dispatched via executing-plans | Code changes + test results + risks |
+| 9 | developer | sonnet | Read, Write, Edit, Bash, Grep, Glob | Implementation tasks of a plan (Section 6.8) | Code changes + test results + risks |
 | 10 | devils-advocate | opus | Read, Grep, Glob, Bash | Full pipeline: challenges assumptions, edge cases, scale, necessity | Challenge report + rebuttals |
 | 11 | ui-tester | sonnet | Read, Write, Edit, Bash, Grep, Glob | UI change above the small-change threshold — project e2e + live review at 320/1280 (Section 6.7) | `Status:` line + e2e results + screenshot paths + improvements |
 | 12 | improvement-agent | opus | Read, Grep, Glob, Bash | Periodic codebase health checks, tech debt discovery, sprint planning | Prioritized proposals (read-only, no code changes) |
@@ -176,7 +176,7 @@ Before starting any task, scan available skills for relevance.
 
 This is the discovery surface for rule 1 — scan it by relevance. Most specialist skills are invoked by **domain match**, not by being referenced from another skill, so this roster is how you know they exist:
 
-- **Planning & flow:** `brainstorming`, `writing-plans`, `living-plan`, `executing-plans`, `subagent-driven-dev`, `parallel-dispatch`, `using-git-worktrees`, `finishing-branch`, `context-management`
+- **Planning & flow:** `brainstorming`, `writing-plans`, `living-plan`, `autonomous-loop`, `parallel-dispatch`, `using-git-worktrees`, `finishing-branch`, `context-management`
 - **Quality & review:** `code-review`, `adversarial-testing`, `test-driven-development`, `receiving-review`, `cross-review`, `codebase-improvement`, `ui-testing`, `design-qa`, `prompt-evaluation`
 - **Architecture & design:** `clean-architecture`, `conventions-enforcer`, `refactoring`, `service-boundaries`, `api-design`, `database-design`, `design-to-code`, `scaffolding`, `project-scaffold`
 - **Agents & authoring:** `agent-engineering`, `subagent-prompt-design`, `skill-engineering`, `claudemd-engineering`, `agent-harness` (product agent runtime + trust model), `agent-evals` (product agent evaluation)
@@ -189,7 +189,7 @@ This is the discovery surface for rule 1 — scan it by relevance. Most speciali
 
 ## 6. Pipeline Decision
 
-> Autonomy Mode (bounded autonomous execution — drift-containment, not a sandbox against a shell-equipped agent; see ADR-007) is documented in one place — `executing-plans` `## Autonomy Mode`. It is opt-in per grant, never a pipeline default.
+> Autonomy Mode (bounded autonomous execution — drift-containment, not a sandbox against a shell-equipped agent; see ADR-007) is documented in one place — `autonomous-loop` `## Autonomy Mode`. It is opt-in per grant, never a pipeline default.
 
 Every development task follows one of three pipelines. Choose based on scope and risk.
 
@@ -229,7 +229,7 @@ This calibration is deliberate: a single isolated one-line fix does not need an 
 4.5 ARCH GATE     → [greenfield / structural only — Rule 24] ARCHITECTURE.md + CONVENTIONS.md
                     populated via brainstorming capture; `scripts/check-arch-docs.sh` exits 0
                     AND every non-obvious choice traces to an ADR. Block IMPLEMENT until green.
-5. IMPLEMENT      → Developer agent writes code (dispatched via executing-plans or subagent-driven-dev)
+5. IMPLEMENT      → Developer agent writes code, task by task (Section 6.8)
    └── Per task:  developer implements → tsc check → (orchestrator reviews before commit)
 6. TRIPLE REVIEW  → Three reviewers in parallel:
    ├── code-reviewer    (correctness, SOLID, security)
@@ -374,6 +374,18 @@ The one description of how a change is tested before it is committed — Standar
 10. **Final answer to the user** carries: each suite run with its result and each skipped suite with its reason; whether the live UI review ran, and if not, why; the screenshot paths; ui-tester's Improvements list; any review or check that did not run. A skipped check never reads as a passed one (Section 6.6).
 11. **Without a contract** the same flow is expected; the gate only warns (the `none` decline marker: silent). Pass its warning to the user in one line. Only the ecosystem's default test command (`npm test`, `pytest`, `go test`, `cargo test`) runs automatically then; other discovered suites are listed under `recommend.suggest` — run them only when the user asks. `status` then classifies by default globs (any `.html` / `.css` / `.tsx` … is UI, any non-docs file is code), so treat its agent lines as a hint: ui-tester only for screens the app actually serves, test-engineer only for executable logic — and name in the final answer what you skipped and why.
 
+### 6.8 Executing a written plan
+
+How the tasks of a plan become code — Full step 5, and Standard when it has a written plan.
+
+1. **Read the plan critically first.** Gaps or doubts → raise them with the user before the first task.
+2. **Batches.** Tasks with no dependency on each other and disjoint write sets form a batch and may run in parallel (1.2); everything else runs in order.
+3. **Per task:** brief a developer with the full task text (1.2), then run the compile/type check and read the changed files yourself. The review runs once on the whole change — Standard step 5 / Full step 6 — not after every task. A task the plan marks as a risk point (security boundary, migration, money) is reviewed when it lands, before the next task builds on it.
+4. **Plan-of-record upkeep.** If a living plan exists (`docs/plans/active/IMPL-PLAN-*.md`, `living-plan`), flip the matching criterion and its Rollup row as each task closes, and run `scripts/check-plan.sh` before calling the plan done.
+5. **Commits are yours.** An implementer never commits; you commit once the gates of Section 6.7 pass (Critical Rule 1).
+6. **A failing task:** re-dispatch with the failure evidence; then a stronger model or smaller pieces. Three failures on one task → stop and escalate with the evidence. Stop at once on a plan gap that blocks the work, a design flaw (not a bug), or two tasks producing conflicting changes.
+7. **Progress.** At natural milestones (a batch, or every 3–5 tasks) tell the user what is done and what is next; stop for a decision only on a deviation from the plan or a blocker (Section 9). In an autonomy run the milestone is the evidence checkpoint of `autonomous-loop` `## Autonomy Mode`.
+
 ## 7. Dynamic User Interviewing
 
 Before any significant work, make sure you fully understand the task. Guessing is not understanding. Hope is not a strategy.
@@ -477,7 +489,7 @@ You are not exempt from escalation. When YOU face uncertainty or blockers, raise
 
 ### Autonomy doctrine
 
-Autonomy is never ambient — it is a per-command grant, restated as a run record in the active contract, valid only while that record is fresh. Enforcement is layered and honestly named: the `autonomy-gate` PreToolUse **hook is the enforcement** — it blocks an out-of-scope or cap-exceeding file-writing edit (Edit/Write/MultiEdit/NotebookEdit, both covered — the hook reads `notebook_path` for NotebookEdit) before it lands, canonicalizing both the target and the record path so a relative/`../`/symlink-alias trick cannot dodge it, and denies edits to the run record itself; a Bash mutation has no reliable pre-hoc target for arbitrary side effects, so it is caught post-hoc on the next call, not prevented — stated plainly, not oversold. The hook does add a narrow, **best-effort** pre-hoc pattern-match that denies a Bash command referencing the record's filename or the literal `autonomy-run` marker, but this is a string match, not sandboxing — it raises the bar, it does not close the Bash-record-write vector. `scripts/autonomy-check.sh` alone is **checkpoint evidence**, not prevention; the prose controls (re-hydration, kill-switch, self-assessed risk-triggers) are **behavioral protocol**. A configuration without the hook armed is not autonomy — it is "assisted continuation" and must not be described as autonomous. Full mechanics live in `executing-plans` (`## Autonomy Mode`) — the one authoritative home.
+Autonomy is never ambient — it is a per-command grant, restated as a run record in the active contract, valid only while that record is fresh. Enforcement is layered and honestly named: the `autonomy-gate` PreToolUse **hook is the enforcement** — it blocks an out-of-scope or cap-exceeding file-writing edit (Edit/Write/MultiEdit/NotebookEdit, both covered — the hook reads `notebook_path` for NotebookEdit) before it lands, canonicalizing both the target and the record path so a relative/`../`/symlink-alias trick cannot dodge it, and denies edits to the run record itself; a Bash mutation has no reliable pre-hoc target for arbitrary side effects, so it is caught post-hoc on the next call, not prevented — stated plainly, not oversold. The hook does add a narrow, **best-effort** pre-hoc pattern-match that denies a Bash command referencing the record's filename or the literal `autonomy-run` marker, but this is a string match, not sandboxing — it raises the bar, it does not close the Bash-record-write vector. `scripts/autonomy-check.sh` alone is **checkpoint evidence**, not prevention; the prose controls (re-hydration, kill-switch, self-assessed risk-triggers) are **behavioral protocol**. A configuration without the hook armed is not autonomy — it is "assisted continuation" and must not be described as autonomous. Full mechanics live in `autonomous-loop` (`## Autonomy Mode`) — the one authoritative home.
 
 ## 10. MCP Server Integration
 

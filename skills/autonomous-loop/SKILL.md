@@ -1,13 +1,13 @@
 ---
 name: autonomous-loop
-description: Use ONLY when the operator explicitly requests loop-mode in the current message AND a fresh autonomy run record exists — drives an in-session prompt→act→verify→continue cycle over an active IMPL-PLAN. Never ambient, never self-activated. NOT for a bare "continue" / "keep going" / "продолжай" without an active autonomy grant.
+description: Use ONLY when the operator explicitly grants autonomy or requests loop-mode in the current message AND a fresh autonomy run record exists — drives an in-session prompt→act→verify→continue cycle over an active IMPL-PLAN, and holds the Autonomy Mode mechanics (grant, hook enforcement, checkpoints, failure classes) for any autonomy run, looped or not. Never ambient, never self-activated. NOT for a bare "continue" / "keep going" / "продолжай" without an active autonomy grant.
 ---
 
 # Autonomous Loop
 
 ## Overview
 
-An in-session cycle that walks an active IMPL-PLAN item by item — take the next open item, run it through the pipeline, prove it with a mechanical checker, mark it, continue — without a human pause between items. It is the loop `executing-plans` `## Autonomy Mode` lacks: same grant machinery, same caps, same hook enforcement, plus the outer "next item" step.
+An in-session cycle that walks an active IMPL-PLAN item by item — take the next open item, run it through the pipeline, prove it with a mechanical checker, mark it, continue — without a human pause between items. Autonomy Mode (below) is the grant machinery, caps and hook enforcement; the loop adds the outer "next item" step on top of it.
 
 **Announce at start:** "I'm using the autonomous-loop skill to work this plan under the active autonomy grant."
 
@@ -18,9 +18,41 @@ An in-session cycle that walks an active IMPL-PLAN item by item — take the nex
 A loop runs only when BOTH hold, checked against real state, not memory:
 
 1. **Explicit loop request in the CURRENT operator message** — "work the plan autonomously", "loop through it", or equivalent. A grant from an earlier turn does not re-arm the loop.
-2. **A fresh autonomy run record** in the active contract (`living-plan` §3a: grant, criteria snapshot, scope globs, base commit, session id, expiry, caps). Same record `executing-plans` `## Autonomy Mode` requires. No record / expired / session mismatch → **do not loop**: run interactively, ask and wait.
+2. **A fresh autonomy run record** in the active contract (`living-plan` §3a: grant, criteria snapshot, scope globs, base commit, session id, expiry, caps). Same record `## Autonomy Mode` below requires. No record / expired / session mismatch → **do not loop**: run interactively, ask and wait.
 
-Missing one → announce which, then fall back precisely: **no loop request but a valid run record** → autonomy per `executing-plans` WITHOUT the outer loop (the grant is alive — don't waste it by dropping to interactive); **no valid record** → interactive flow, ask and wait. Never improvise a grant.
+Missing one → announce which, then fall back precisely: **no loop request but a valid run record** → `## Autonomy Mode` WITHOUT the outer loop, executing the plan per `using-subteams` §6.8 (the grant is alive — don't waste it by dropping to interactive); **no valid record** → interactive flow, ask and wait. Never improvise a grant.
+
+## Autonomy Mode (with or without the loop)
+
+> **This section is the one home of Autonomy Mode (ADR-007). It applies ONLY inside an explicitly granted autonomy run — with this skill's outer loop or without it. Interactive readers: skip it; nothing here changes the default ask-and-wait flow.**
+
+Autonomy is the manual pipeline minus the human pause, plus bounded, evidence-carrying checkpoints. It is never ambient.
+
+**Activation contract.** A run is autonomous only when BOTH hold: (1) the operator grants it explicitly **in the current message**, and (2) a run record is written into the active contract (`living-plan` §3a: grant, criteria snapshot, scope, base commit, session, expiry, caps). No record, a stale/expired one, or a session mismatch → interactive: ask and wait. **Never continue on a remembered grant.**
+
+**Enforcement layers (honestly labeled):**
+- **HOOK = enforcement.** `autonomy-gate` (PreToolUse) blocks an out-of-scope or cap-exceeding edit *before* it lands for the file-writing tools (Edit/Write/MultiEdit/NotebookEdit — it resolves `tool_input.file_path`, or `tool_input.notebook_path` for NotebookEdit, and pre-checks it against scope before the edit runs; both the target path and the record path it's compared against are canonicalized — `realpath -m`/`readlink -f` — so a relative path, a `../` round-trip, or a symlink alias cannot dodge the record-edit deny). For **Bash it is post-hoc only for arbitrary side effects**: there is no single reliable target to pre-check, so a Bash-caused violation is caught on the *next* gate call (the diff vs base already shows it), not before the command runs — do not read this as pre-hoc-blocking arbitrary Bash side effects. The hook additionally does a narrow, **BEST-EFFORT** pre-hoc pattern-match on the Bash command text for the record's own filename or the literal `autonomy-run` marker and denies a match — this raises the bar, it does NOT close the general Bash-record-write vector (indirection via variables, python/base64, heredocs, or other unrecognized shell constructions still evades it; that residual is a deferred operator decision, not solved). The run record itself is not agent-editable while a run is active — the hook denies any edit targeting it. Inert when `CLAUDE_SUBTEAMS_AUTONOMY` is unset.
+- **`scripts/autonomy-check.sh` = checkpoint evidence**, not prevention — it evaluates scope/caps and, via `scripts/autonomy-check.sh --checkpoint`, appends the script-authored `AUTONOMY_CHECKPOINT:` audit line (nothing derives caps from it — caps are total-run, cumulative from the base commit, recomputed fresh from git every call).
+- **Prose = behavioral protocol** (re-hydration, kill-switch, self-assessed risk-triggers): posture, not structure. Do not mistake it for a gate.
+
+**Verifiability precondition.** A task with no external verifier — a deterministic exit code (tests/lint) or, for high-stakes runs, the rare Codex adversary anchored to the written criteria — is **not eligible** for autonomy. Run it interactively.
+
+**Checkpoint.** Every milestone in autonomy is a **non-blocking evidence checkpoint**: run `scripts/autonomy-check.sh --checkpoint` (≥1 deterministic exit code), which records the script-authored audit line, and **continue unless a blocker class fires**. The exit code is the gate, not your judgment.
+
+**Failure classes:**
+
+| Class | Trigger | Action |
+|-------|---------|--------|
+| operator-decision-required (STRUCTURAL) | cap-exceeded OR out-of-scope path — caught by the hook before the edit for file-writing tools; at the next checkpoint for Bash side effects | STOP; hand to operator |
+| external-evidence-required | a material claim needs a verifier not yet run | run it; if impossible, STOP |
+| reviewer-disagreement | **END-OF-RUN only as a blocking gate** — task-level review still runs per the pipeline (the review floor holds inside autonomy); what is deferred is *resolving reviewer disagreements* as a mid-run blocking checkpoint | batch unresolved disagreements, surface at run end |
+| local-fixable | error the run can resolve itself, with evidence | fix, re-verify, continue |
+| informational | note, no decision | log, continue |
+
+**Kill-switch & re-hydration (behavioral protocol).** Any operator message mid-run = an immediate operator-decision-required checkpoint at the next tool boundary. On any compaction / context loss, re-read the contract + rails before the next action; if the grant+scope record is not recoverable verbatim, revert to interactive.
+
+**Env / caps.** `CLAUDE_SUBTEAMS_AUTONOMY` (gate on/off) · total-run, cumulative-from-base `CLAUDE_SUBTEAMS_AUTONOMY_MAX_FILES/LINES` (default 10/400). Grant expiry is the wall-clock bound.
+
 
 ## The Cycle
 
@@ -38,7 +70,7 @@ Repeat while the grant is alive and open items remain:
    The deterministic exit codes are the gate, not your judgment. A checkpoint you cannot show output for did not happen.
 4. **Branch on the result:**
    - **Green** (all exit 0, no critical/high review finding open) → flip the item to `[x]`, update the Rollup, go to the next item.
-   - **Red** → **one** fix attempt (re-dispatch with the failure evidence), then re-run the checkpoint. Second red on the same item → **blocker-checkpoint**: stop the loop, classify per the `executing-plans` `## Autonomy Mode` failure table, hand to the operator. (Two strikes here vs executing-plans' interactive three — deliberate: an unattended run earns a stricter fuse.)
+   - **Red** → **one** fix attempt (re-dispatch with the failure evidence), then re-run the checkpoint. Second red on the same item → **blocker-checkpoint**: stop the loop, classify per the `## Autonomy Mode` failure table, hand to the operator. (Two strikes here vs the interactive three in `using-subteams` §6.8 — deliberate: an unattended run earns a stricter fuse.)
 
 ## Plan Rewriting (living-plan bounds)
 
@@ -52,9 +84,9 @@ Living-plan evolution is allowed inside the loop — but the write-once line hol
 Halt the cycle immediately on any of:
 
 - **Plan closed** — no `[ ]` items remain.
-- **Blocker** — a second red on one item, or any `executing-plans` blocker class (operator-decision-required, external-evidence-required).
+- **Blocker** — a second red on one item, or any `## Autonomy Mode` blocker class (operator-decision-required, external-evidence-required).
 - **Grant exhausted or expired** — caps hit (the `autonomy-gate` hook blocks the offending edit structurally) or wall-clock expiry passed.
-- **Kill-switch — ANY operator message.** A message mid-loop is an immediate stop at the next tool boundary (same rule as `executing-plans`). If you were mid-item, report state and wait; do not push through.
+- **Kill-switch — ANY operator message.** A message mid-loop is an immediate stop at the next tool boundary (same rule as `## Autonomy Mode`). If you were mid-item, report state and wait; do not push through.
 
 ## Continuation Is Behavioral, Not Hooked
 
@@ -75,7 +107,7 @@ When the loop halts (for any reason), report:
 
 ## Integration
 
-- **claude-subteams:executing-plans** — `## Autonomy Mode` owns the grant/hook/checkpoint mechanics; this skill only adds the outer loop. When they seem to conflict, executing-plans wins **on grant/checkpoint mechanics only** — the review floor (using-subteams §0 rule 2: any logic change → code-reviewer) is not mechanics and always holds; its "END-OF-RUN" row defers *resolving reviewer disagreements*, never the reviews themselves.
+- **`## Autonomy Mode` (this file)** owns the grant/hook/checkpoint mechanics; the loop sections only add the outer cycle. When they seem to conflict, Autonomy Mode wins **on grant/checkpoint mechanics only** — the review floor (using-subteams §0 rule 2: any logic change → code-reviewer) is not mechanics and always holds; its "END-OF-RUN" row defers *resolving reviewer disagreements*, never the reviews themselves.
 - **claude-subteams:living-plan** — §3a run record schema, write-once criteria, Rollup.
 - **claude-subteams:cross-review** — critic set and Codex availability rules for security/breaking items.
-- **claude-subteams:using-subteams** — §6 pipeline scoping, §2 reviewer-name rule.
+- **claude-subteams:using-subteams** — §6 pipeline scoping, §6.8 plan execution, §2 reviewer-name rule.

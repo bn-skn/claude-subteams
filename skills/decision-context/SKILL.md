@@ -146,7 +146,7 @@ The plugin's `session-end-reminder` hook enforces this cycle: at every Stop even
 - `adr-tracker` — for project-defining decisions that warrant a standalone ADR file
 - `git-workflow` — the commit body should mirror this block for non-trivial commits
 - `claudemd-engineering` — for changes to `CLAUDE.md` itself (block usually not needed)
-- `executing-plans` — block should be written at the end of each major plan step
+- `using-subteams` §6.8 — block should be written at the end of each major plan step
 
 ## Red Flags
 

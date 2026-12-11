@@ -211,7 +211,7 @@ All 61 skills (auto-loaded on demand by description match; `using-subteams` load
 | core | `delivering-to-user` | The recipient pass before an expensive delivery — document, render, diff, subagent output. Includes the raw-output exception and progress signalling. Message SHAPE is deliberately not here: see CHANGELOG 1.44.0. |
 | core | `context-management` | Managing the context window, checkpoints, and session summaries. |
 | core | `lazy-implementation` | Vendored ponytail core (MIT): the 7-rung YAGNI ladder — the laziest solution that actually works; security/trust-boundary never trimmed. Also embedded in the developer agent. |
-| core | `autonomous-loop` | In-session plan loop, strictly opt-in: explicit operator request + fresh autonomy run record. Item → pipeline (review floor holds) → mechanical checkpoint → next; any operator message is the kill-switch. |
+| core | `autonomous-loop` | Home of Autonomy Mode (bounded autonomous execution, gated by the `autonomy-gate` hook on a fresh contract record; contains drift, not a sandbox — ADR-007) and the in-session plan loop, strictly opt-in: explicit operator request + fresh autonomy run record. Item → pipeline (review floor holds) → mechanical checkpoint → next; any operator message is the kill-switch. |
 | agents | `agent-engineering` | Design multi-agent systems: orchestrator + specialists, context engineering, token efficiency, standardized contracts. |
 | agents | `subagent-prompt-design` | Design subagent prompts: minimal context, restricted tools, standardized output, explicit handoff. |
 | agents | `agent-harness` | Harness engineering for a product AI agent: tools layer (validation, retries, structured errors, idempotency), trust model for untrusted content, boundaries and human approval, state, loops, critic, observability. |
@@ -219,8 +219,6 @@ All 61 skills (auto-loaded on demand by description match; `using-subteams` load
 | planning | `brainstorming` | Explores intent and requirements before any implementation. For greenfield/structural work, captures decisions as ADRs and projects them into `ARCHITECTURE.md`/`CONVENTIONS.md` (gated by `check-arch-docs.sh`). |
 | planning | `writing-plans` | Turn a spec into a step-by-step implementation plan before touching code. |
 | planning | `living-plan` | The single plan-of-record every actor reads/writes, in two weights — a light contract (scope / acceptance criteria / non-goals) for risk-triggered or multi-session work, or a full package → criterion → status matrix for multi-package/contracted work. Write-once acceptance criteria; validated by `check-plan.sh`. |
-| execution | `executing-plans` | Execute a written plan with subagent orchestration and quality gates. Home of Autonomy Mode — bounded autonomous execution, opt-in per grant, gated by the `autonomy-gate` hook on a fresh contract record. Contains agent *drift* off scope; not a sandbox against a shell-equipped agent (see ADR-007). |
-| execution | `subagent-driven-dev` | Fresh subagent per independent task with two-stage review. |
 | execution | `parallel-dispatch` | Run 2+ independent tasks concurrently without shared state or sequential dependencies. |
 | execution | `finishing-branch` | Decide how to integrate completed work — merge, PR, or cleanup. |
 | execution | `receiving-review` | Verify and triage review feedback with technical rigor before implementing it. |

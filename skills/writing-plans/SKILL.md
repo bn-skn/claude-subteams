@@ -59,7 +59,7 @@ In both approaches, every task MUST include test steps with complete test code.
 ```markdown
 # [Feature Name] Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use claude-subteams:subagent-driven-dev (recommended) or claude-subteams:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+> **For agentic workers:** execute this plan task by task per `claude-subteams:using-subteams` §6.8. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** [One sentence describing what this builds]
 
@@ -185,20 +185,4 @@ If you find issues, fix them inline. No need to re-review — just fix and move 
 
 ## Execution Handoff
 
-After saving the plan, offer execution choice:
-
-**"Plan complete and saved to `docs/plans/active/<filename>.md`. Two execution options:**
-
-**1. Subagent-Driven (recommended)** - I dispatch a fresh subagent per task, review between tasks, fast iteration
-
-**2. Inline Execution** - Execute tasks in this session using executing-plans, batch execution with checkpoints
-
-**Which approach?"**
-
-**If Subagent-Driven chosen:**
-- **REQUIRED SUB-SKILL:** Use claude-subteams:subagent-driven-dev
-- Fresh subagent per task + two-stage review
-
-**If Inline Execution chosen:**
-- **REQUIRED SUB-SKILL:** Use claude-subteams:executing-plans
-- Batch execution with checkpoints for review
+After saving the plan, execute it per `using-subteams` §6.8 (tasks to developer agents, one review of the whole change, plan-of-record upkeep). Under an active autonomy grant, `autonomous-loop` drives the same steps without the human pause.
