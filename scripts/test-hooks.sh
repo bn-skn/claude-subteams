@@ -156,6 +156,17 @@ MS=sMARK; MARK="$XDG_CACHE_HOME/claude-subteams/review-marks/$MS"
 start=$(jq -nc --arg s "$MS" '{session_id:$s,hook_event_name:"SubagentStart",agent_id:"a1",agent_type:"claude-subteams:code-reviewer"}')
 run_hook "$R_STAGED" "subagent-rails SubagentStart" "$start"
 check "SubagentStart emits rails JSON" "SubagentStart" "$(printf '%s' "$OUT" | jq -r '.hookSpecificOutput.hookEventName' 2>/dev/null)"
+RAILS_CTX=$(printf '%s' "$OUT" | jq -r '.hookSpecificOutput.additionalContext' 2>/dev/null)
+check "rails context carries the honesty provenance labels" "1:1:1" \
+  "$(printf '%s' "$RAILS_CTX" | grep -c TRUSTED):$(printf '%s' "$RAILS_CTX" | grep -c ATTRIBUTED):$(printf '%s' "$RAILS_CTX" | grep -c UNVERIFIED)"
+# printf fallback (no jq on PATH): the hook does not escape CTX there, so a quote,
+# backslash or newline in it would break the JSON. Same context as the jq path.
+mkdir -p "$TMP/nojq-rails"; for c in cat date; do ln -sf "$(command -v "$c")" "$TMP/nojq-rails/$c"; done
+BASH_BIN=$(command -v bash)
+(cd "$R_STAGED" && printf '%s' "$start" | PATH="$TMP/nojq-rails" "$BASH_BIN" "$HOOKS/subagent-rails" SubagentStart) >"$TMP/out" 2>/dev/null
+check "rails fallback: jq really absent from the hook's PATH" "" "$(PATH="$TMP/nojq-rails" "$BASH_BIN" -c 'command -v jq')"
+check "rails fallback (printf, no jq): valid JSON, same context as the jq path" "1:1" \
+  "$(jq -e . "$TMP/out" >/dev/null 2>&1 && echo 1 || echo 0):$([ -n "$RAILS_CTX" ] && [ "$(jq -r '.hookSpecificOutput.additionalContext' "$TMP/out" 2>/dev/null)" = "$RAILS_CTX" ] && echo 1 || echo 0)"
 check "no marker after SubagentStart" "absent" "$([ -e "$MARK" ] && echo present || echo absent)"
 stop() { jq -nc --arg s "$MS" --arg t "$1" --arg m "$2" '{session_id:$s,hook_event_name:"SubagentStop",agent_id:"a1",agent_type:$t,last_assistant_message:$m,stop_hook_active:false}'; }
 run_hook "$R_STAGED" "subagent-rails SubagentStop" "$(stop 'claude-subteams:code-reviewer' '')"

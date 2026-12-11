@@ -1,6 +1,9 @@
 #!/bin/bash
 # SubagentStart / SubagentStop hook.
-#  - SubagentStart: static rails-pointer + honesty reminder for every subagent.
+#  - SubagentStart: static rails-pointer + the honesty invariant for every subagent
+#    (the full invariant lives here; agents/*.md keep a one-line mention for hosts
+#    that do not run this hook). CTX must stay free of double quotes, backslashes,
+#    apostrophes and newlines: the printf fallback below does not escape.
 #  - SubagentStop (P3.1): review-marker write when the FINISHED subagent is a
 #    code reviewer. The marker used to be written on Start, which opened the
 #    commit gate the moment a reviewer was merely spawned (or failed/aborted);
@@ -291,7 +294,7 @@ if command -v jq >/dev/null 2>&1; then
   fi
 fi
 
-CTX='[subteams:rails] If present in this project, read docs/CONVENTIONS.md, docs/ARCHITECTURE.md, and the active plan under docs/plans/active/ before editing, and honor the Rails field in your brief if one was given. Honesty: if a tool call fails or a fact is unverified, say so plainly; state only verified facts as fact.'
+CTX='[subteams:rails] If present in this project, read docs/CONVENTIONS.md, docs/ARCHITECTURE.md, and the active plan under docs/plans/active/ before editing, and honor the Rails field in your brief if one was given. Honesty: a failed tool call or empty or stale output is stated plainly and never filled with a guess, and a tool that failed is never reported as a verified negative. Every external claim carries its provenance: TRUSTED (verified this session or read from the repo, stated as fact), ATTRIBUTED (source and date) or UNVERIFIED (recall, may be stale, say so). Verified facts are stated without hedges such as should or probably, and material claims (architecture, dependency choice, security, external behavior) are verified or flagged to the orchestrator.'
 
 if command -v jq >/dev/null 2>&1; then
   OUT=$(jq -nc --arg e "SubagentStart" --arg c "$CTX" '{hookSpecificOutput:{hookEventName:$e, additionalContext:$c}}' 2>/dev/null)

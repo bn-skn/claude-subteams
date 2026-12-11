@@ -23,7 +23,7 @@ This skill is a reference, not a procedure. Two other places own the substance:
 | UI change above the small-change threshold (using-subteams §6.7) | Yes |
 | New or changed user flow, form, or state | Yes — it may add an e2e test in the project's existing framework |
 | Cosmetic change (color, spacing, copy) above the threshold | Yes — review and screenshots; no new test |
-| Chaos / fuzz pass on an interface | Yes — `mode: monkey` |
+| Chaos / fuzz pass on an interface | Yes — `mode: monkey` plus `Monkey procedure: <this skill's base directory>/monkey-mode.md` (absolute path) in the brief; the procedure lives in `monkey-mode.md` next to this file |
 | Unit testing pure functions, API endpoints | No — test-engineer |
 | Docs, emails or pages excluded by the contract's `ui_exclude` | No |
 
@@ -38,6 +38,7 @@ Repo: [absolute root, when it is not the session's repository]
 Login: [test credentials, if a changed screen is behind a login — saved browser state is not allowed]
 Key flows: [user journeys to drive; or "see ## User Stories in <plan>"]
 Mode: [scenario (default) | monkey]
+Monkey procedure: [monkey only — absolute path to this skill's monkey-mode.md]
 Expected: [what "working correctly" looks like]
 ```
 
