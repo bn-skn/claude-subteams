@@ -5,8 +5,8 @@
 > Last synced: <YYYY-MM-DD> · Roadmap: docs/ROADMAP.md
 
 <!--
-  Living specification (living-plan §7): what the product is and does NOW, plus what is planned,
-  sector by sector. Updated in the same change that alters described behavior — not rewritten from scratch.
+  Living requirements spec (living-plan §7) — the project's ТЗ that stays true: what the product must do
+  NOW, plus what is planned, sector by sector. Each line is a requirement someone can check. Updated in the same change that alters described behavior — not rewritten from scratch.
   [x] = shipped and true today. [ ] = planned (link the roadmap item). A line that stops being true is
   edited or removed in the same change. Never describe behavior nobody verified; unknown → **TBD — unresolved**.
   Design rationale lives in ADRs (docs/adr/), structure in docs/ARCHITECTURE.md — link, do not copy.
@@ -23,11 +23,18 @@
 
 <one line: what this area is responsible for>
 
-- [x] <capability, stated as observable behavior> — <plan, commit or ADR>
+- [x] <requirement, stated as checkable behavior> — <plan, commit or ADR>
 - [ ] <planned capability> — roadmap: M<n>
 - Constraints: <limits, performance, security, data rules that apply to this sector>
 
 <!-- One section per functional area. Sector names match docs/ROADMAP.md. -->
+
+## Non-functional requirements
+
+<cross-cutting, measurable: performance, reliability, security, data retention, compatibility>
+
+- [x] <requirement with a number or a check> — <how it is verified>
+- [ ] <target not yet met> — roadmap: M<n>
 
 ## Interfaces
 
