@@ -44,7 +44,7 @@ Autonomy is the manual pipeline minus the stop for decisions, plus hook-enforced
 | Class | Trigger | Action |
 |-------|---------|--------|
 | operator-decision-required (STRUCTURAL) | cap-exceeded OR out-of-scope path — caught by the hook before the edit for file-writing tools; at the next checkpoint for Bash side effects | STOP; hand to operator |
-| external-evidence-required | a material claim needs a verifier not yet run | run it; if impossible, STOP |
+| external-evidence-required | a material claim needs a verifier not yet run; a red caused by the environment or an external service | run it; if impossible, STOP |
 | reviewer-disagreement | **END-OF-RUN only as a blocking gate** — the pipeline's review still runs — per item in the loop, per change under §6.8 (the review floor holds inside autonomy); what is deferred is *resolving reviewer disagreements* as a mid-run blocking checkpoint | batch unresolved disagreements, surface at run end |
 | local-fixable | error the run can resolve itself, with evidence | fix, re-verify, continue |
 | informational | note, no decision | log, continue |
@@ -70,7 +70,7 @@ Repeat while the grant is alive and open items remain:
    The deterministic exit codes are the gate, not your judgment. A checkpoint you cannot show output for did not happen.
 4. **Branch on the result:**
    - **Green** (all exit 0, no critical or important review finding open, the last delta round clean, if one ran) → flip the item to `[x]`, update the Rollup (and the subteams `docs/ROADMAP.md` / `docs/SPEC.md` when the item closes a roadmap item, `living-plan` §7), go to the next item.
-   - **Red** → classify it first by the `## Autonomy Mode` failure table. A red from `autonomy-check.sh` (scope or cap) is operator-decision-required: stop. A red typecheck, test or `check-plan.sh` is fixed until green (operator decision 11.12.2026): re-dispatch with the failure evidence and re-run the checkpoint; after the second failed attempt change tactic — the root-cause pass of `systematic-debugging`, a stronger model, splitting the item — and each further attempt tries a tactic not yet tried. Every attempt and its result goes into the Final Report. Stop only on a blocker class: the fix needs an operator decision (an acceptance-criteria change, a file outside the scope), the red comes from something the run cannot fix (environment, an external service — external-evidence-required), or the grant's limits, expiry first.
+   - **Red** → classify it first by the `## Autonomy Mode` failure table. Any red from `autonomy-check.sh` (scope, cap, expiry, session, base) is operator-decision-required: stop. So is a red that was already red at the base commit, and a fix that would weaken or delete a test it did not break. A red typecheck, test or `check-plan.sh` that the run caused is fixed until green (operator decision 11.12.2026): re-dispatch with the failure evidence and re-run the checkpoint; after the second failed attempt change tactic — the root-cause pass of `systematic-debugging`, a stronger model, splitting the item — and each further attempt tries a tactic not yet tried. Every attempt and its result goes into the Final Report. Stop only on a blocker class: the fix needs an operator decision (an acceptance-criteria change, a file outside the scope), the red comes from something the run cannot fix (environment, an external service — external-evidence-required), or the grant's limits, expiry first.
 
 ## Run-End Review
 
