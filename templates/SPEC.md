@@ -1,0 +1,38 @@
+# Specification: <PROJECT_NAME>
+
+<!-- subteams:roadmap -->
+> STATUS: TEMPLATE — not yet populated
+> Last synced: <YYYY-MM-DD> · Roadmap: docs/ROADMAP.md
+
+<!--
+  Living specification (living-plan §7): what the product is and does NOW, plus what is planned,
+  sector by sector. Updated in the same change that alters described behavior — not rewritten from scratch.
+  [x] = shipped and true today. [ ] = planned (link the roadmap item). A line that stops being true is
+  edited or removed in the same change. Never describe behavior nobody verified; unknown → **TBD — unresolved**.
+  Design rationale lives in ADRs (docs/adr/), structure in docs/ARCHITECTURE.md — link, do not copy.
+  Remove the STATUS sentinel once filled in.
+-->
+
+## Purpose
+
+<who uses it, for what, in two or three sentences>
+
+## Sectors
+
+### <Sector name>
+
+<one line: what this area is responsible for>
+
+- [x] <capability, stated as observable behavior> — <plan, commit or ADR>
+- [ ] <planned capability> — roadmap: M<n>
+- Constraints: <limits, performance, security, data rules that apply to this sector>
+
+<!-- One section per functional area. Sector names match docs/ROADMAP.md. -->
+
+## Interfaces
+
+<public API, CLI, events, file formats — link the source of truth (docs/openapi.yaml, schema files)>
+
+## Out of scope
+
+- <what the product deliberately does not do>

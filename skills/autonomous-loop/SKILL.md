@@ -1,6 +1,6 @@
 ---
 name: autonomous-loop
-description: Use ONLY when the operator explicitly grants autonomy or requests loop-mode in the current message AND a fresh autonomy run record exists — drives an in-session prompt→act→verify→continue cycle over an active IMPL-PLAN, and holds the Autonomy Mode mechanics (grant, hook enforcement, checkpoints, failure classes) for any autonomy run, looped or not. Never ambient, never self-activated. NOT for a bare "continue" / "keep going" / "продолжай" without an active autonomy grant.
+description: Use ONLY when the operator explicitly grants autonomy or requests loop-mode in the current message — writes the run record (living-plan §3a) and holds the Autonomy Mode mechanics (grant, hook enforcement, checkpoints, failure classes) for any autonomy run, looped or not; with loop-mode it drives an in-session prompt→act→verify→continue cycle over an active IMPL-PLAN. Never ambient, never self-activated. NOT for a bare "continue" / "keep going" / "продолжай" without an active autonomy grant.
 ---
 
 # Autonomous Loop
@@ -20,13 +20,13 @@ A loop runs only when BOTH hold, checked against real state, not memory:
 1. **Explicit loop request in the CURRENT operator message** — "work the plan autonomously", "loop through it", or equivalent. A grant from an earlier turn does not re-arm the loop.
 2. **A fresh autonomy run record** in the active contract (`living-plan` §3a: grant, criteria snapshot, scope globs, base commit, session id, expiry, caps). Same record `## Autonomy Mode` below requires. No record / expired / session mismatch → **do not loop**: run interactively, ask and wait.
 
-Missing one → announce which, then fall back precisely: **no loop request but a valid run record** → `## Autonomy Mode` WITHOUT the outer loop, executing the plan per `using-subteams` §6.8 (the grant is alive — don't waste it by dropping to interactive); **no valid record** → interactive flow, ask and wait. Never improvise a grant.
+Missing one → announce which, then fall back precisely: **an explicit autonomy grant in the current message but no loop request, with a valid run record** → `## Autonomy Mode` WITHOUT the outer loop, executing the plan per `using-subteams` §6.8 (the grant is alive — don't waste it by dropping to interactive; a record alone, without a grant in the current message, is stale — interactive); **no valid record** → interactive flow, ask and wait. Never improvise a grant.
 
 ## Autonomy Mode (with or without the loop)
 
 > **This section is the one home of Autonomy Mode (ADR-007). It applies ONLY inside an explicitly granted autonomy run — with this skill's outer loop or without it. Interactive readers: skip it; nothing here changes the default ask-and-wait flow.**
 
-Autonomy is the manual pipeline minus the human pause, plus bounded, evidence-carrying checkpoints. It is never ambient.
+Autonomy is the manual pipeline minus the stop for decisions, plus hook-enforced scope and caps and evidence-carrying checkpoints. It is never ambient.
 
 **Activation contract.** A run is autonomous only when BOTH hold: (1) the operator grants it explicitly **in the current message**, and (2) a run record is written into the active contract (`living-plan` §3a: grant, criteria snapshot, scope, base commit, session, expiry, caps). No record, a stale/expired one, or a session mismatch → interactive: ask and wait. **Never continue on a remembered grant.**
 
@@ -45,7 +45,7 @@ Autonomy is the manual pipeline minus the human pause, plus bounded, evidence-ca
 |-------|---------|--------|
 | operator-decision-required (STRUCTURAL) | cap-exceeded OR out-of-scope path — caught by the hook before the edit for file-writing tools; at the next checkpoint for Bash side effects | STOP; hand to operator |
 | external-evidence-required | a material claim needs a verifier not yet run | run it; if impossible, STOP |
-| reviewer-disagreement | **END-OF-RUN only as a blocking gate** — task-level review still runs per the pipeline (the review floor holds inside autonomy); what is deferred is *resolving reviewer disagreements* as a mid-run blocking checkpoint | batch unresolved disagreements, surface at run end |
+| reviewer-disagreement | **END-OF-RUN only as a blocking gate** — the pipeline's review still runs — per item in the loop, per change under §6.8 (the review floor holds inside autonomy); what is deferred is *resolving reviewer disagreements* as a mid-run blocking checkpoint | batch unresolved disagreements, surface at run end |
 | local-fixable | error the run can resolve itself, with evidence | fix, re-verify, continue |
 | informational | note, no decision | log, continue |
 
@@ -59,7 +59,7 @@ Autonomy is the manual pipeline minus the human pause, plus bounded, evidence-ca
 Repeat while the grant is alive and open items remain:
 
 1. **Select** the first item marked `[ ]` in the active IMPL-PLAN (`docs/plans/active/IMPL-PLAN-*.md`).
-2. **Execute** it through the pipeline matching its scope (using-subteams §6). Non-negotiable review floor:
+2. **Execute** it through the pipeline matching its scope (using-subteams §6). The per-item review is deliberate for an unattended run — §6.8's single review of the whole change applies outside the loop. Fix rounds inside an item follow `using-subteams` §6 Review of fixes; the two-strikes fuse below counts checkpoint reds, not delta rounds. Non-negotiable review floor:
    - Any logic change → **code-reviewer** (mandatory).
    - Security-sensitive or breaking-change item → the **full critic set** — code-reviewer + architecture-guard + devils-advocate, plus **GPT cross-review when Codex is available** (`cross-review` skill; Codex down → Claude-only, never block).
    - Spawn reviewers per the reviewer-name rule (using-subteams §2, `cross-review`): no custom name, or a name containing `code-reviewer`, so the review-gate marker resolves.

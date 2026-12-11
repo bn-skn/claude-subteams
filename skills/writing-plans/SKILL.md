@@ -14,6 +14,8 @@ A plan fixes WHAT gets built and how we will know it is right: which files chang
 **Save plans to:** `docs/plans/active/YYYY-MM-DD-<feature-name>.md`
 - (User preferences for plan location override this default)
 
+**Roadmap:** if the project keeps a subteams roadmap (`docs/ROADMAP.md` with `<!-- subteams:roadmap -->`), a plan for scheduled work names its roadmap item in the header (`**Roadmap:** M<n> / <sector> / <item>`); a newly scheduled feature is added to its milestone first. Fixes and unscheduled work get no item (`living-plan` §7).
+
 **Contract artifact (two weights):** if any risk-trigger fires (using-subteams §6) or a single feature spans multiple sessions, author a **light contract** (`docs/plans/active/IMPL-PLAN-<slug>.md`: scope / acceptance criteria / non-goals) per the `living-plan` skill. Escalate to the **full package → criterion matrix** only for multi-package (≥2) or TZ-with-acceptance work. A risk-trigger mandates the artifact, not a deeper pipeline; trivial single-session work gets nothing.
 
 ## Scope Check
@@ -58,6 +60,8 @@ A task is one coherent change a developer can finish and verify in one dispatch:
 
 **Tech Stack:** [Key technologies/libraries]
 
+**Roadmap:** [M<n> / <sector> / <item> — only for scheduled work in a project with a subteams roadmap]
+
 ---
 ```
 
@@ -78,6 +82,8 @@ A task is one coherent change a developer can finish and verify in one dispatch:
 - [ ] edge case / failure path — expected outcome
 
 **Tests:** the cases that prove the acceptance lines (happy path, boundaries, invalid input, concurrency where relevant). Command: `pytest tests/exact/path/to/test_file.py`.
+
+**Risk point:** yes — security boundary | migration | schema or data invariant | money | public contract (omit the line when none; such a task is reviewed when it lands — using-subteams §6.8)
 
 **Notes:** constraints, patterns to follow (file:line of an existing example), what NOT to touch.
 ````
@@ -144,4 +150,4 @@ If you find issues, fix them inline. No need to re-review — just fix and move 
 
 ## Execution Handoff
 
-After saving the plan, execute it per `using-subteams` §6.8 (tasks to developer agents, one review of the whole change, plan-of-record upkeep). Under an active autonomy grant, `autonomous-loop` drives the same steps without the human pause.
+After saving the plan, execute it per `using-subteams` §6.8 (tasks to developer agents, one review of the whole change, plan-of-record upkeep). Under an active autonomy grant, `autonomous-loop` drives them without the stop for decisions, keeping its own per-item review floor.

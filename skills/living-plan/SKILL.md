@@ -1,6 +1,6 @@
 ---
 name: living-plan
-description: "The single plan-of-record every actor reads and writes, in two weights: a light contract (scope / acceptance criteria / non-goals) for risk-triggered or multi-session single-feature work, or a full package → criterion → status → blocker matrix for multi-package / contracted work. Write-once acceptance criteria; kept fresh as work closes."
+description: "The single plan-of-record every actor reads and writes, in two weights: a light contract (scope / acceptance criteria / non-goals) for risk-triggered or multi-session single-feature work, or a full package → criterion → status → blocker matrix for multi-package / contracted work. Write-once acceptance criteria; kept fresh as work closes. Also the project level: a living docs/SPEC.md (what the product does, by sector) and a multi-level docs/ROADMAP.md (milestone → sector → item, checkbox statuses) kept current as work lands."
 ---
 
 # Living Plan-of-Record
@@ -69,7 +69,7 @@ When — and only when — an autonomy run is granted, the active plan carries a
 
 ## 4. Validation
 
-Run `scripts/check-plan.sh <project-dir>` before declaring plan-of-record work done. It checks every `docs/plans/active/IMPL-PLAN-*.md` for: sentinel removed, a Rollup table present, and every checklist item carrying a recognized status marker (`— DONE/WIP/TODO/BLOCKED` or `TBD`). Exit 0 = valid (or no plan-of-record present); exit 1 = a problem, printed. It is mechanical evidence, not self-attestation — paste its output as proof, do not claim freshness from memory.
+Run `scripts/check-plan.sh <project-dir>` before declaring plan-of-record work done. It checks every `docs/plans/active/IMPL-PLAN-*.md` and a `docs/ROADMAP.md` carrying `<!-- subteams:roadmap -->` for: sentinel removed, a Rollup table present, and every checklist item carrying a recognized status marker (`— DONE/WIP/TODO/BLOCKED` or `TBD`). Exit 0 = valid (or no plan-of-record present); exit 1 = a problem, printed. It is mechanical evidence, not self-attestation — paste its output as proof, do not claim freshness from memory.
 
 ## 5. Relationship to Other Skills
 
@@ -85,3 +85,25 @@ Run `scripts/check-plan.sh <project-dir>` before declaring plan-of-record work d
 3. **Rollup must stay consistent** with the per-package criteria — a Rollup row that disagrees with its section is worse than no rollup.
 4. **One source of truth.** Until multi-instance coordination lands, the markdown file IS the truth; the validator guards its integrity. (When concurrent agents edit it, the ledger moves into the coordination substrate and the markdown is rendered — see the multi-instance spec.)
 5. **Remove the sentinel** the moment real content is filled in; a populated plan that still carries the template sentinel fails the validator.
+
+## 7. Project Level: SPEC and ROADMAP
+
+Above the per-feature plans sit two project files. Together they answer "what does the product do today, and what is next" without reading the history. Both carry the marker line `<!-- subteams:roadmap -->` (it is in the templates); a `docs/ROADMAP.md` or `docs/SPEC.md` without it is the project's own document — the plugin neither validates nor rewrites it.
+
+- **`docs/SPEC.md`** — the living specification: purpose, then one section per **sector** (functional area) with its capabilities as checkboxes — `[x]` shipped and true today, `[ ]` planned with a link to its roadmap item — plus constraints, interfaces (linked, not copied) and out-of-scope. Template: `templates/SPEC.md`.
+- **`docs/ROADMAP.md`** — the multi-level plan: **milestone → sector → item**, each item a checkbox with a status token (`— DONE / WIP / TODO / BLOCKED`, `TBD`), a Rollup table per milestone, and a link to the plan under `docs/plans/active/` that holds the item's tasks. Template: `templates/ROADMAP.md`.
+
+**Boundaries.** An item becomes a roadmap line only when it is scheduled into a milestone; unscheduled ideas stay in `BACKLOG.md`. A roadmap item's tasks live in its plan (`writing-plans`) and, for contracted or risk-triggered work, its acceptance matrix in `IMPL-PLAN-<slug>.md` (§2) — the roadmap links them, it does not copy them. Rationale goes to ADRs, structure to `ARCHITECTURE.md`.
+
+**Lifecycle.**
+1. **Create** — a project without them gets the offer once, before its first Standard or Full task (`using-subteams` §11); accepted → the orchestrator writes them in-context from the code, docs and plans that exist, marking unknowns `**TBD — unresolved**`; declined → `<!-- subteams:roadmap none -->` in `CLAUDE.md` and no further offers.
+2. **Plan** — a new plan names its roadmap item; a new item is added to the right milestone and sector first.
+3. **Land** — the change that closes an item flips it to `— DONE` with date and commit, recomputes the milestone's Rollup row, and updates the SPEC lines whose described behavior changed (planned `[ ]` → shipped `[x]`, edited or removed when no longer true). Same change, not a later sweep.
+4. **Validate** — `scripts/check-plan.sh` checks a marked `docs/ROADMAP.md` like an IMPL-PLAN: sentinel gone, a Rollup table, a status token on every item.
+
+**Rules.**
+1. **Touch only what the change touched.** Never back-fill or rewrite sectors the change did not affect; an unknown stays `TBD`, never invented.
+2. **The SPEC describes behavior someone verified** — tests, a review or a run — not intent. Planned behavior is `[ ]` and links the roadmap.
+3. **One sector vocabulary.** SPEC sections and ROADMAP sectors use the same names.
+4. **Cheap by design.** No extra agent and no extra round: the orchestrator updates at plan time, the doc-agent (Full Step 10) or the orchestrator (Standard, at commit) at landing. Lightweight changes touch them only when they close an item.
+

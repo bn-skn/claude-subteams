@@ -152,7 +152,7 @@ git worktree remove <worktree-path>
 ## Integration
 
 **Called by:**
-- **claude-subteams:using-subteams** §6.8 - After all plan tasks complete
+- **claude-subteams:using-subteams** Full step 11 - After all plan tasks complete and the review passed
 
 **Pairs with:**
 - **claude-subteams:using-git-worktrees** - Cleans up worktree created by that skill

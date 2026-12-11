@@ -66,5 +66,5 @@ description: "Use before an expensive delivery to a human — a client document,
 
 - `using-subteams` 6.6 — correctness and visual evidence; runs BEFORE the recipient pass.
 - `code-review` / `cross-review` — independent review for significant work; this pass does not replace it.
-- The Self-Check section of each agent — the subagent's own check before returning to the orchestrator; this skill is the last step before a human. They do not replace each other.
+- An agent's own Self-Check section, where it has one — the subagent's check before returning to the orchestrator; this skill is the last step before a human. They do not replace each other.
 - `context-gaps` — makes sure the answer is built on real context rather than an invented one.

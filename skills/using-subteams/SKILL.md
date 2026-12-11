@@ -1,6 +1,6 @@
 ---
 name: using-subteams
-description: "Use before any significant development work — establishing orchestrator methodology with a roster of specialized agents, quality pipeline, and team-based development. Invoke when building features, fixing bugs, refactoring, planning architecture, or building/editing agents, prompts, skills, and multi-agent systems. Also invoke before producing a document deliverable with subagents — spec, requirements, TZ, report, proposal — to set the size budget before any writer starts (Section 1.1)."
+description: "Use before any significant development work — establishing orchestrator methodology with a roster of specialized agents, quality pipeline, and team-based development. Invoke when building features, fixing bugs, refactoring, planning architecture, or building/editing agents, prompts, skills, and multi-agent systems. Also invoke before producing a document deliverable with subagents — spec, requirements, TZ, report, proposal — to set the size budget before any writer starts (Section 1.1), and before claiming work is done, fixed or passing (Section 6.6: no completion claim without fresh evidence)."
 version: 1.13.1
 ---
 
@@ -65,7 +65,7 @@ Rails:   docs the subagent must read before acting — docs/CONVENTIONS.md, docs
 Scope:   what to do AND what not to touch
 ```
 
-- **Output format belongs to the agent.** Every plugin agent has its own output contract in its file (developer: `implemented | blocked | questions`; code-reviewer: `pass | issues-found`; ui-tester and test-engineer: a bare `Status:` first line that the commit gate parses). Do not paste a competing template into their brief. A general-purpose agent without a contract: ask for status, changes, verification output, questions, notes.
+- **Output format belongs to the agent.** Every plugin agent has its own output contract in its file (developer: `implemented | blocked | questions`; code-reviewer: `pass | issues-found`; ui-tester and test-engineer: a bare `Status:` first line that the commit gate parses). Do not paste a competing template into their brief. A general-purpose agent without a contract: ask for status, changes, verification output, questions, notes. When the brief names Rails, add one line to it: "end your report with `Rails read: <path> — \"<constraint>\" applied at <file:line>`" — the spot-check anchor (`subagent-prompt-design` §3).
 - **Model and tools come from the agent's frontmatter**; choose the agent, not a tool list. Model choice: `model-selection`.
 - **Ambiguous requirements → ask the user before delegating.** A subagent's questions you cannot answer from context go to the user (Section 9).
 - **Follow-ups:** an answer or a small correction goes to the same agent by `SendMessage` while it is addressable — it keeps its context. A new agent gets the full brief again, never a delta.
@@ -213,7 +213,7 @@ Any one firing → write the artifact.
 
 This calibration is deliberate: a single isolated one-line fix does not need an adversarial challenger, but it does need a reviewer; substantial logic needs both. When unsure whether something counts as logic, it counts. When unsure whether logic is "non-trivial," add devils-advocate.
 
-**Review of fixes — narrow, one round.** A fix for a review finding goes back only to the reviewer that raised it, scoped to the delta (the changed lines plus what they touch), for one round — resume it with `SendMessage` when it is still addressable, else brief a new one with the finding and the delta. The cross-model lanes (GPT, Gemini) are not re-run on a fix round. A full new review round only when the fix itself changes logic beyond the finding — new branch of behavior, another file's contract, a design change. The delta round finds a new critical → fix it and give it one more delta round; a third → stop and escalate (Section 9). Test agents follow `subteams-tests status`, not this rule (6.7).
+**Review of fixes — narrow, one round.** A fix that changes logic is re-checked on the delta (the changed lines plus what they touch), in one parallel round, by code-reviewer plus the native reviewer that raised the finding when that was devils-advocate or architecture-guard — resume a reviewer with `SendMessage` when it is still addressable, else brief a new one with the finding and the delta. A finding raised only by GPT or Gemini is re-checked by code-reviewer on the delta; the cross-model lanes are not re-run on a fix round. A fix with no logic change (naming, comments, docs, test-only) gets no re-check beyond your own read (6.6). The delta brief asks the reviewer whether the fix goes beyond the finding. A full new round — the reviewer set this pipeline requires for that logic, cross-model lanes only if a cross-review trigger applies to it — when the fix changes logic beyond the finding (new branch of behavior, another file's contract, a design change), when the reviewer says so, or when you are unsure. The delta round finds a new critical → fix it and run one more delta round; still a critical after that → stop and escalate (Section 9). A new important finding in a delta round is fixed and named in the final answer, without another round. Test agents follow `subteams-tests status`, not this rule (6.7).
 
 **Pipeline escalation:** If you start lightweight and discover the change touches logic or is more complex than expected, stop and escalate to Standard (or Full). Do not continue lightweight "because you already started."
 
@@ -232,7 +232,8 @@ This calibration is deliberate: a single isolated one-line fix does not need an 
                     populated via brainstorming capture; `scripts/check-arch-docs.sh` exits 0
                     AND every non-obvious choice traces to an ADR. Block IMPLEMENT until green.
 5. IMPLEMENT      → Developer agent writes code, task by task (Section 6.8)
-   └── Per task:  developer implements → tsc check → (orchestrator reviews before commit)
+   └── Per task:  developer implements → tsc check → orchestrator reads the changed files;
+                  commits come after the single review (Section 6.8)
 6. TRIPLE REVIEW  → Three reviewers in parallel:
    ├── code-reviewer    (correctness, SOLID, security)
    ├── architecture-guard (structure, dependencies, drift)
@@ -260,7 +261,7 @@ This calibration is deliberate: a single isolated one-line fix does not need an 
 Dispatch both in a single message. Collect findings, address critical ones before proceeding to implementation.
 
 **Cross-model plan defense (standing default on Full pipeline — operator decision 22.07.2026):** the plan document faces GPT and Gemini too, in the same round, mirroring the code-review lane in Step 6. **Canonical mechanics live in `cross-review` §3.4** — call shapes, output contract, merge, loop-back; do not re-derive them here. The load-bearing points:
-- **When Codex is available** — dispatch `gpt-devils-advocate` IN PARALLEL on the same plan document (a plan is valid input for it, not only a diff). **When agy is available** — run the Gemini plan critique via the direct `agy-run.sh` call per §3.4 (direct-call doctrine, 21.07.2026).
+- **When Codex is available** — dispatch `gpt-devils-advocate` (brief carries the `Runner:` line, `cross-review` §3.1) IN PARALLEL on the same plan document (a plan is valid input for it, not only a diff). **When agy is available** — run the Gemini plan critique via the direct `agy-run.sh` call per §3.4 (direct-call doctrine, 21.07.2026).
 - **Hierarchy is unchanged:** the native Claude critics are PRIMARY; GPT/Gemini findings never override native ones, and a critical/blocking conflict between families escalates to the human (`cross-review` §3.2). An unavailable lane degrades without blocking and is stated in the summary — a missing lane never reads as "the plan is clean".
 - **Research loop-back:** an unknown surfaced by a critic → research it, update the plan, and re-defend the changed sections before implementation — bounded at 2 rounds with escalation on an unresolved unknown, exactly as `cross-review` §3.4 item 5 specifies.
 - **Subagent-count note:** plan defense legitimately dispatches 3 subagents at once (devils-advocate + architecture-guard + gpt-devils-advocate; Gemini is a direct Bash call, not a subagent). Like the Step 6 review fan-out, this cross-model batch is the sanctioned exception to Critical Rule 2's three-subagent awareness line — the methodology itself makes the user aware, here.
@@ -275,12 +276,12 @@ The docs are populated by the orchestrator in-context during `brainstorming` (Ar
 - Collect findings, deduplicate, prioritize
 - Fix critical findings before testing
 - **Conflict resolution:** When reviewers contradict each other: (1) project conventions win over general best practices, (2) architecture-guard structural findings outrank code-reviewer tactical suggestions, (3) if devils-advocate challenges the entire approach — escalate to user, don't resolve yourself
-- **Cross-model layer (when Codex is available):** Also dispatch `gpt-code-reviewer` + `gpt-devils-advocate` in parallel with the three Claude reviewers — full cross-model coverage with 4 critics. If Codex is unavailable (not on PATH, not authenticated, non-zero exit), proceed with the Claude critics only — never block the pipeline. See `claude-subteams:cross-review` for merge rules. When agy is available, ALSO run the Gemini review lane in the same round (direct call — cross-review §1.8/§3.1) — full three-family coverage by default; any unavailable lane is stated in the final summary.
+- **Cross-model layer (when Codex is available):** Also dispatch `gpt-code-reviewer` + `gpt-devils-advocate` (their briefs carry the `Runner:` line, `cross-review` §3.1) in parallel with the three Claude reviewers — full cross-model coverage with 4 critics. If Codex is unavailable (not on PATH, not authenticated, non-zero exit), proceed with the Claude critics only — never block the pipeline. See `claude-subteams:cross-review` for merge rules. When agy is available, ALSO run the Gemini review lane in the same round (direct call — cross-review §1.8/§3.1) — full three-family coverage by default; any unavailable lane is stated in the final summary.
 
 **Step 10 (Risks & Docs)** is mandatory for Full pipeline:
 - Every plan must have a "Risks & Nuances" section
 - Every implementation output must document risks
-- doc-agent updates affected documentation
+- doc-agent updates affected documentation — including the subteams `docs/SPEC.md` / `docs/ROADMAP.md` when the change closes a roadmap item or alters behavior the spec describes (`living-plan` §7)
 - A Decision-context block is added to the project's decisions journal (`SYSTEM.md` or equivalent) — see `decision-context` skill for format. The `session-end-reminder` Stop hook enforces this at end of session for Light/Standard pipelines that lack an explicit Step 10.
 
 **Step 12 (Cleanup):**
@@ -300,14 +301,14 @@ No review, no plan, no backup — justified ONLY because a mechanical change has
 ### Standard Pipeline
 
 For moderate tasks (3-8 files, business logic, but single-module scope):
-1. Write a brief plan (3-10 bullet points, no spec file needed). If any risk-trigger fires (Section 6) or the work spans sessions, **also write a light contract** (scope / acceptance criteria / non-goals) per `living-plan` — this adds the artifact ONLY; the pipeline stays Standard, with no Full-pipeline gates.
+1. Write a brief plan (3-10 bullet points, no spec file needed). If any risk-trigger fires (Section 6) or the work spans sessions, **also write a light contract** (scope / acceptance criteria / non-goals) per `living-plan` — this adds the artifact ONLY; the pipeline stays Standard, with no Full-pipeline gates. A project with a subteams roadmap (`docs/ROADMAP.md` carrying `<!-- subteams:roadmap -->`): name the roadmap item the work belongs to; do not create items for fixes or unscheduled work (that is `BACKLOG.md`).
 2. Create feature branch (`git checkout -b feat/xxx`)
 3. Implement (you or developer agent)
 4. tsc/lint check
 5. Review: **code-reviewer** (correctness, SOLID, security) — always. For non-trivial logic (multi-file, branching, touches a contract/shared state, or any uncertainty), **also devils-advocate** in parallel — dispatch both in one message. The GPT critics and the Gemini lane are not part of Standard by default (operator decision 29.10.2026). Run a cross-review (`claude-subteams:cross-review` §3.1 — code-reviewer + devils-advocate, both GPT critics, Gemini lane) only when a cross-review trigger applies — security boundary, money, breaking/public contract, data schema, destructive migration (`cross-review` §1 item 3) — or the user asks for one. This list is narrower than the §6 artifact risk-triggers: a new dependency, ambiguous intent or a large blast radius alone do not add cross-model lanes. If a lane is unavailable, say so and do not block
 6. Fix critical findings
 7. Test & UI check — Section 6.7: ui-tester / test-engineer when the change crosses the small-change threshold, then `subteams-tests run --all-auto`, stage, `subteams-tests status`
-8. Commit and merge to main
+8. Commit and merge to main. If the project keeps a subteams roadmap/spec and the change closes an item or alters described behavior, update them in the same commit and run `scripts/check-plan.sh` (`living-plan` §7)
 
 No brainstorming, no plan defense, no architecture-guard, no backup tag — but review is NOT optional. Every logic change gets at least code-reviewer; non-trivial logic also gets devils-advocate. If you discover it is more complex — escalate to Full.
 
@@ -341,6 +342,7 @@ Before you declare work done or commit, confirm with EVIDENCE that the required 
 | Tests pass / no regressions | `subteams-tests status` on the staged content shows every required suite green (6.7); nothing staged → `subteams-tests run --all-auto` output | an earlier run, "should pass", only the new tests |
 | Builds / types correct | the compiler or type checker run now, exit 0 (a linter is a separate check) | the linter passing |
 | Bug fixed | the original symptom reproduced, now passes | "code changed" |
+| Requirements met | each Acceptance line of the plan checked against the diff or a test | tests passing |
 | Agent completed | the diff shows the changes | the agent's report |
 | Arch docs populated (structural work) | `check-arch-docs.sh` exit 0, output shown | "I filled them in" |
 | UI intact / looks right | a valid ui-tester check for this content, and you looked at the screenshot | tsc and unit tests green |
@@ -382,8 +384,8 @@ The one description of how a change is tested before it is committed — Standar
 How the tasks of a plan become code — Full step 5, and Standard when it has a written plan.
 
 1. **Read the plan critically first.** Gaps or doubts → raise them with the user before the first task.
-2. **Batches.** Tasks with no dependency on each other and disjoint write sets form a batch and may run in parallel (1.2); everything else runs in order.
-3. **Per task:** brief a developer with the full task text (1.2), then run the compile/type check and read the changed files yourself. The review runs once on the whole change — Standard step 5 / Full step 6 — not after every task. A task the plan marks as a risk point (security boundary, migration, money) is reviewed when it lands, before the next task builds on it.
+2. **Batches.** Tasks with no dependency on each other and disjoint write sets form a batch and may run in parallel (1.2); everything else runs in order. Parallel developers in one working tree see each other's half-written edits in compile and test runs — isolate the batch with `using-git-worktrees`, or re-check failures outside an agent's write set after the batch.
+3. **Per task:** brief a developer with the full task text (1.2), then run the compile/type check and read the changed files against the task's Acceptance lines. The review runs once on the whole change — Standard step 5 / Full step 6 — and its brief carries the plan's Acceptance lines. A task that hits an objective risk-trigger (Section 6: schema or data invariant, public API, destructive migration, security boundary — or money), whether or not the plan marks it as a risk point, is reviewed when it lands, before the next task builds on it.
 4. **Plan-of-record upkeep.** If a living plan exists (`docs/plans/active/IMPL-PLAN-*.md`, `living-plan`), flip the matching criterion and its Rollup row as each task closes, and run `scripts/check-plan.sh` before calling the plan done.
 5. **Commits are yours.** An implementer never commits; you commit once the gates of Section 6.7 pass (Critical Rule 1).
 6. **A failing task:** re-dispatch with the failure evidence; then a stronger model or smaller pieces. Three failures on one task → stop and escalate with the evidence. Stop at once on a plan gap that blocks the work, a design flaw (not a bug), or two tasks producing conflicting changes.
@@ -515,11 +517,12 @@ The subagents above run **inside one Claude Code process** (in-process paralleli
 
 Every session begins with orientation. Do not start work until you understand the current state.
 
-1. Read `BACKLOG.md` if it exists in the project root — understand priorities and pending work.
+1. Read `docs/ROADMAP.md` (where the project stands) and `BACKLOG.md` if they exist — understand priorities and pending work.
 2. Read active plan from `docs/plans/active/` if one exists — understand current implementation state.
 3. Orient: what was done last session, what is pending, what is blocked.
 4. If no backlog or plan exists — ask the user what they want to work on.
 5. **Test contract, offered once per project.** Before the first development task in a project, if `subteams-tests` reports `contract: none` (not `declined`) and lists an e2e suite or UI files, offer the contract once: show the draft from `subteams-tests --init-contract` and say what it changes (the commit gate starts blocking instead of warning — Section 6.7). Accepted → add it to `CLAUDE.md` as its own commit. Declined → add `<!-- subteams:test-suites none -->` so it is not offered again. Schema: `claudemd-engineering`.
+6. **Spec and roadmap, offered once per project.** Before the first Standard or Full task in a project that has no `docs/ROADMAP.md`, no `docs/SPEC.md` and no `<!-- subteams:roadmap none -->` line in `CLAUDE.md`, offer them in one line (a free-form ROADMAP.md or SPEC.md of the project's own is left alone and means no offer): a living spec by sector and a milestone → sector → item roadmap, kept current as work lands (`living-plan` §7). Accepted → write them in-context from what exists, unknowns `TBD`, as their own commit. Declined → add the `none` line so it is not offered again. No answer → not now: do not offer again in this session.
 
 ## 12. Red Flags Table
 

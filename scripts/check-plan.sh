@@ -1,6 +1,7 @@
 #!/bin/bash
 # check-plan.sh — validate the living plan-of-record file(s) under
-# docs/plans/active/IMPL-PLAN-*.md (see the living-plan skill).
+# docs/plans/active/IMPL-PLAN-*.md and the project roadmap docs/ROADMAP.md
+# (see the living-plan skill, §2 and §7).
 #
 # Usage: bash scripts/check-plan.sh [project-dir]
 #   project-dir  defaults to current directory (.)
@@ -24,7 +25,7 @@ SENTINEL='> STATUS: TEMPLATE — not yet populated'
 # `TBD` (authored as `**TBD — unresolved**`). Anchoring to a separator avoids matching
 # a status word that merely appears in the criterion's prose (e.g. "never BLOCKED by
 # overload"); the bare `TBD` literal is safe (it does not occur incidentally).
-STATUS_RE='(—|--|[[:space:]]-[[:space:]])[[:space:]]*(DONE|WIP|TODO|BLOCKED)|TBD'
+STATUS_RE='(—|--|[[:space:]]-[[:space:]])[[:space:]]*(DONE|WIP|TODO|BLOCKED)([^A-Za-z0-9_]|$)|TBD'
 
 FAILED=0
 
@@ -35,9 +36,15 @@ if [ -d "$ACTIVE_DIR" ]; then
     [ -n "$f" ] && PLANS+=("$f")
   done < <(find "$ACTIVE_DIR" -maxdepth 1 -type f -name 'IMPL-PLAN-*.md' 2>/dev/null || true)
 fi
+# The project roadmap (living-plan §7) follows the same format: sentinel, Rollup, status tokens.
+# Only a roadmap carrying the subteams marker — a free-form ROADMAP.md of the project's own is not ours.
+ROADMAP="${PROJECT_DIR}/docs/ROADMAP.md"
+if [ -f "$ROADMAP" ] && grep -qF '<!-- subteams:roadmap -->' "$ROADMAP"; then
+  PLANS+=("$ROADMAP")
+fi
 
 if [ "${#PLANS[@]}" -eq 0 ]; then
-  echo "[check-plan] No docs/plans/active/IMPL-PLAN-*.md — nothing to validate (OK)."
+  echo "[check-plan] No docs/plans/active/IMPL-PLAN-*.md and no docs/ROADMAP.md with the subteams marker — nothing to validate (OK)."
   exit 0
 fi
 
@@ -68,6 +75,18 @@ check_plan() {
   if ! grep -qE '^##[[:space:]]+Rollup' "$file"; then
     echo "  MISSING: a '## Rollup' section."
     FAILED=1
+  elif [ "$(basename "$file")" = "ROADMAP.md" ]; then
+    # Roadmap: the Rollup section must hold a table row, and a checked item must be DONE.
+    if ! awk '/^##[[:space:]]+Rollup/{r=1;next} r&&/^##[[:space:]]/{exit} r&&/^[[:space:]]*\|/{f=1} END{exit !f}' "$file"; then
+      echo "  MISSING: a table under '## Rollup'."
+      FAILED=1
+    fi
+    local xbad
+    xbad=$(grep -nE '^[[:space:]]*-[[:space:]]\[[xX]\]' "$file" | grep -vE '(—|--|[[:space:]]-[[:space:]])[[:space:]]*DONE([^A-Za-z0-9_]|$)' || true)
+    if [ -n "$xbad" ]; then
+      printf '%s\n' "$xbad" | while IFS= read -r l; do echo "  CHECKED BUT NOT DONE (line ${l%%:*})"; done
+      FAILED=1
+    fi
   fi
 
   # 3+4. Checklist status markers and REVISED-line shape, in a SINGLE awk pass over
@@ -82,7 +101,7 @@ check_plan() {
     {
       line = $0
       if (line ~ /^[[:space:]]*-[[:space:]]\[[ xX]\]/) {
-        if (line !~ /(—|--|[[:space:]]-[[:space:]])[[:space:]]*(DONE|WIP|TODO|BLOCKED)|TBD/) {
+        if (line !~ /(—|--|[[:space:]]-[[:space:]])[[:space:]]*(DONE|WIP|TODO|BLOCKED)([^A-Za-z0-9_]|$)|TBD/) {
           trimmed = line
           sub(/^[[:space:]]+/, "", trimmed)
           print "STATUSBAD\t" NR "\t" trimmed

@@ -48,7 +48,7 @@ Every subagent MUST return results using this output contract (a plugin agent th
 3. The **Status** field MUST always be present and MUST be one of: done, partial, blocked.
 4. Changes MUST include file:line references when applicable.
 5. This is the one generic format — NEVER define a competing one.
-6. Agent-local `## Output Contract` sections inherit the `Rails read:` line from this canonical contract — it arrives via the brief and does not need to be duplicated into each agent file.
+6. The `Rails read:` line is not duplicated into each agent file: when a brief names Rails, the orchestrator's brief asks for it in one line (`using-subteams` §1.2).
 
 ## 4. Agent Chain Rules
 

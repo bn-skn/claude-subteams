@@ -16,7 +16,7 @@ We accept a **named residual**: a determined agent can still rewrite its grant v
 ## Consequences
 
 - **Positive:** The gate is real structure for the drift case — file-tool scope/cap violations and record edits are blocked before landing, verified by 142 adversarial tests including every path-aliasing and cwd-subdir bypass. The claim matches the mechanism, so the plugin's own honesty invariant is upheld rather than violated by an overclaim.
-- **Negative:** Autonomy is not a security boundary against a malicious shell-equipped agent; an operator must not grant autonomy in a context where that is the threat. Stated plainly in `executing-plans` `## Autonomy Mode` and the CHANGELOG.
+- **Negative:** Autonomy is not a security boundary against a malicious shell-equipped agent; an operator must not grant autonomy in a context where that is the threat. Stated plainly in `autonomous-loop` `## Autonomy Mode` (moved there from the removed `executing-plans` in 1.55.0) and the CHANGELOG.
 - **Neutral:** `autonomy-check.sh` (~420 lines) and `autonomy-gate` (~260 lines) exceed the 200-line guideline; accepted as cohesive single-responsibility security scripts with a documented Tier 3 split-trigger. The env-fingerprint path (Tier 3) would upgrade the claim to adversary-resistant at the cost of operator ceremony.
 
 ## Related
