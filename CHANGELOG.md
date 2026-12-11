@@ -3,6 +3,33 @@
 All notable changes to this project will be documented in this file.
 Format based on [Keep a Changelog](https://keepachangelog.com/).
 
+## [1.55.0] - 2026-12-11
+
+Unhobbling revision: fewer obligations that cost subagent rounds, the same safety floor, plus a living project spec and roadmap. Four skills removed (61 → 57). Reviewed natively (code-reviewer, prompt-evaluator) and cross-model (Codex through the new runner); Gemini lane unavailable this round. Fixes re-checked narrowly.
+
+### Added
+- **Project spec and roadmap** (`living-plan` §7, `templates/SPEC.md`, `templates/ROADMAP.md`): `docs/SPEC.md` says what the product does now, sector by sector, with `[x]` shipped / `[ ]` planned; `docs/ROADMAP.md` holds Milestone → Sector → Item with status tokens and a Rollup per milestone, linking item plans in `docs/plans/active/`. Updated in the same commit that closes an item or changes described behavior (Standard step 8 by the orchestrator, Full step 10 by doc-agent). Offered once per project (`using-subteams` §11 item 6); a decline is a `<!-- subteams:roadmap none -->` line in CLAUDE.md. Both files carry the `<!-- subteams:roadmap -->` marker — a project's own free-form ROADMAP.md is left alone.
+- `scripts/check-plan.sh` validates a marked `docs/ROADMAP.md`: sentinel removed, a table under `## Rollup`, a status token on every item, `[x]` items DONE; status words need a token boundary. `scripts/test-check-plan.sh` (8 cases).
+- **`scripts/codex/run.sh`** — one Codex runner for both GPT critics: fixed role prompts and JSON schemas inside, the caller passes only the target; stdin from /dev/null, hard timeout (`CROSS_REVIEW_TIMEOUT`, default 900 s), typed output validation with jq or node, distinct exit codes (2 usage · 3 no codex · 4 not authenticated · 5 codex failed · 6 invalid output · 124 timeout). `scripts/test-codex-run.sh` with a stdin negative control.
+- `using-subteams` §6.8 **Executing a written plan**: batches with disjoint write sets, a developer per task, the orchestrator reads the changed files against the task's Acceptance lines, one review of the whole change (risk-trigger tasks reviewed when they land), escalation after three failures.
+- `skills/ui-testing/monkey-mode.md` and `skills/multi-instance/claims-mode.md` — rarely used procedures moved out of always-loaded files.
+
+### Changed
+- **Review of fixes — narrow, one round** (`using-subteams` §6): a logic fix is re-checked on the delta by code-reviewer plus the native reviewer that raised it; GPT/Gemini-only findings go to code-reviewer; cross-model lanes are not re-run; a non-logic fix gets the orchestrator's own read. Full round when the fix goes beyond the finding or when unsure. `code-review` and `cross-review` §3.4 agree.
+- **Plans fix WHAT, not code** (`writing-plans`): files with responsibilities, interface, acceptance checkboxes, test cases, an optional `Risk point:` line; implementation code only where it is the clearest way to state a contract.
+- **Honesty invariant placement** (ADR-004 update): the `SubagentStart` hook carries the full invariant; each agent keeps one condensed line (failure and stale-output honesty, TRUSTED / ATTRIBUTED / UNVERIFIED, materiality) for hosts where the hook does not run.
+- GPT critics shrink to a harness around the runner (gpt-code-reviewer 229 → ~85 lines, gpt-devils-advocate 203 → ~95); the brief can pass `Runner: <path>`, otherwise `$CLAUDE_PLUGIN_ROOT`, otherwise the newest cached plugin.
+- `using-subteams` §1.2 **Briefing a subagent** (from `orchestrator-briefing`): Task / Context / Files / Rails / Scope; output format belongs to the agent; follow-ups by `SendMessage` to the same agent; general-purpose briefs ask for a `Rails read:` line.
+- `using-subteams` §4.1 and §6.6 hold the verification core (from `verification-gate`): provenance, anti-hedge, materiality, the iron law and the claim → proof table (with "Requirements met"); the skill description triggers on completion claims.
+- **Autonomy Mode** moved verbatim from `executing-plans` into `autonomous-loop`, which now triggers on any explicit autonomy grant in the current message. A looped run keeps its per-item review floor.
+- Red Flags rows agree with the Section 6 calibration.
+
+### Removed
+- Skills `orchestrator-briefing`, `verification-gate`, `executing-plans`, `subagent-driven-dev` — content folded into `using-subteams` (§1.2, §4.1, §6.6, §6.8) and `autonomous-loop`; every reference repointed.
+
+### Fixed
+- `cross-review` §5: `codex login status` writes to stderr — the check needs `2>&1`.
+
 ## [1.54.0] - 2026-12-08
 
 ### Added

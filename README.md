@@ -201,7 +201,7 @@ For an existing project: the plugin offers the contract once, when it finds an e
 
 ## Skills
 
-All 61 skills (auto-loaded on demand by description match; `using-subteams` loads at session start):
+All 57 skills (auto-loaded on demand by description match; `using-subteams` loads at session start):
 
 | Sub-team | Skill | Description |
 |---|---|---|
@@ -265,7 +265,7 @@ All 61 skills (auto-loaded on demand by description match; `using-subteams` load
 
 ## Agents
 
-Every agent below carries a built-in honesty invariant right after "Who You Are" in its prompt — claim provenance (TRUSTED / ATTRIBUTED / UNVERIFIED), anti-hedge, tool-failure honesty, and a materiality threshold for when research is required. Authoritative detail lives in `using-subteams` §4.1.
+The `SubagentStart` hook injects the honesty invariant into every subagent — claim provenance (TRUSTED / ATTRIBUTED / UNVERIFIED), anti-hedge, tool-failure honesty, and a materiality threshold for when research is required; each agent also carries a one-line reminder for hosts where the hook does not run. Authoritative detail lives in `using-subteams` §4.1.
 
 | Agent | Model | Role |
 |---|---|---|
@@ -281,8 +281,8 @@ Every agent below carries a built-in honesty invariant right after "Who You Are"
 | `developer` | sonnet | Implementation specialist: modular code, minimal diffs, style preservation. |
 | `ui-tester` | sonnet | Runs the project's e2e suites via `subteams-tests`, reviews changed screens live at 320/1280 px via `subteams-browser` with mandatory screenshots, lists improvements. Monkey mode on request. |
 | `improvement-agent` | opus | Proactive codebase analyst. Finds improvement opportunities, returns prioritized proposals (read-only). |
-| `gpt-code-reviewer` | sonnet (+Codex/GPT-5.5) | Cross-model code review via `codex exec`. Finds bug classes Claude-family models under-weight. Read-only; graceful-skips if Codex unavailable. |
-| `gpt-devils-advocate` | sonnet (+Codex/GPT-5.5) | Cross-model architectural challenge via `codex exec`. Different training distribution than Claude. Read-only; graceful-skip. |
+| `gpt-code-reviewer` | sonnet (+Codex/GPT) | Cross-model code review via `codex exec`. Finds bug classes Claude-family models under-weight. Read-only; graceful-skips if Codex unavailable. |
+| `gpt-devils-advocate` | sonnet (+Codex/GPT) | Cross-model architectural challenge via `codex exec`. Different training distribution than Claude. Read-only; graceful-skip. |
 | `prompt-engineer` | opus | Authors and optimizes prompts, system prompts, and tool/skill instructions. Context-first, eval-driven. Read + write. |
 | `agent-architect` | opus | Designs subagents and multi-agent systems: boundaries, orchestration, tool scoping, contracts. For a product AI agent also its harness (`agent-harness`). Read + write. |
 | `agent-evaluator` | opus | Designs and runs evaluation for a whole product AI agent: golden set, code checks, calibrated judges, fault injection, regression gate, online evaluation (`agent-evals`). Read + write + Bash. |
