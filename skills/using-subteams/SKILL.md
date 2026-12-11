@@ -213,6 +213,8 @@ Any one firing → write the artifact.
 
 This calibration is deliberate: a single isolated one-line fix does not need an adversarial challenger, but it does need a reviewer; substantial logic needs both. When unsure whether something counts as logic, it counts. When unsure whether logic is "non-trivial," add devils-advocate.
 
+**Review of fixes — narrow, one round.** A fix for a review finding goes back only to the reviewer that raised it, scoped to the delta (the changed lines plus what they touch), for one round — resume it with `SendMessage` when it is still addressable, else brief a new one with the finding and the delta. The cross-model lanes (GPT, Gemini) are not re-run on a fix round. A full new review round only when the fix itself changes logic beyond the finding — new branch of behavior, another file's contract, a design change. The delta round finds a new critical → fix it and give it one more delta round; a third → stop and escalate (Section 9). Test agents follow `subteams-tests status`, not this rule (6.7).
+
 **Pipeline escalation:** If you start lightweight and discover the change touches logic or is more complex than expected, stop and escalate to Standard (or Full). Do not continue lightweight "because you already started."
 
 **Pipeline shortcuts:** The user can say "skip review" or "just do it" to bypass gates. Honor this — they are the leader. But log that gates were skipped.
@@ -235,7 +237,8 @@ This calibration is deliberate: a single isolated one-line fix does not need an 
    ├── code-reviewer    (correctness, SOLID, security)
    ├── architecture-guard (structure, dependencies, drift)
    └── devils-advocate   (assumptions, edge cases, scale)
-7. FIX FINDINGS   → Address critical/important findings from all 3 reviewers
+7. FIX FINDINGS   → Address critical/important findings; each fix goes back to the reviewer that
+                    raised it, on the delta, one round (Section 6, Review of fixes)
 8. TEST & UI      → Section 6.7, in this order: ui-tester (UI changed) → test-engineer
                     (logic changed) — each only above the small-change threshold
 8b. SUITES        → final `subteams-tests run --all-auto` → stage → `subteams-tests status`
@@ -359,7 +362,7 @@ The one description of how a change is tested before it is committed — Standar
 3. **Order: ui-tester → test-engineer → final `subteams-tests run --all-auto` → stage → `subteams-tests status` → commit.** Sequential, never parallel: each check is bound to the content the agent saw, and one agent's edits void the other's suite runs.
 4. **Brief.** The base ref. ui-tester: the changed screens, plus a URL only when the contract has no usable `app` — never a start command. test-engineer: the changed modules and the risk. Work in another repository than the session's: give its absolute root — an agent's check counts there only if its transcript names that absolute path. Each agent answers with a first line `Status: …`; read it, then read the evidence it reports. Do not add an output template to their briefs (1.2) — the commit gate parses their own first line.
 5. **Act on the status.**
-   - `issues-found` → fix what this change broke (a pre-existing failure goes to the user — item 6), and treat the fix as a new change: review it per Section 6 if it is logic, re-dispatch whatever `subteams-tests status` asks for, rerun `--all-auto`.
+   - `issues-found` → fix what this change broke (a pre-existing failure goes to the user — item 6), and treat the fix as a new change: a logic fix gets the narrow fix review (Section 6, Review of fixes), re-dispatch whatever `subteams-tests status` asks for, rerun `--all-auto`.
    - The e2e layer is required only when a `run: auto` suite of kind `e2e` covers at least one changed UI file through its `paths` (a suite without `paths` covers every file); with no such suite, ui-tester's live review with recorded screenshots (≥2) is the whole check.
    - ui-tester `degraded` (required e2e green, live review not possible for a reason outside the agent's control) → accepted; the reason goes to the user.
    - `blocked` → escalate (Section 9).

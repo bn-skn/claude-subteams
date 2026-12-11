@@ -165,7 +165,7 @@ These BLOCK the commit. No exceptions, no deferral.
 - Breaking changes to public APIs without migration path
 - Missing tests for critical business logic
 
-**Action:** Fix the code. Re-run tests. Re-review the fix. Do not commit until resolved.
+**Action:** Fix the code. Re-run tests. The reviewer that raised the finding re-checks the fix on the delta, one round (`using-subteams` §6, Review of fixes). Do not commit until resolved.
 
 ### Important — Fix Now
 
