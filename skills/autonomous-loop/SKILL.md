@@ -59,7 +59,7 @@ Autonomy is the manual pipeline minus the stop for decisions, plus hook-enforced
 Repeat while the grant is alive and open items remain:
 
 1. **Select** the first item marked `[ ]` in the active IMPL-PLAN (`docs/plans/active/IMPL-PLAN-*.md`).
-2. **Execute** it through the pipeline matching its scope (using-subteams §6). The per-item review is deliberate for an unattended run — §6.8's single review of the whole change applies outside the loop. Fix rounds inside an item follow `using-subteams` §6 Review of fixes; the two-strikes fuse below counts checkpoint reds, not delta rounds; the delta-round cap does not stop an item here — fixes continue until a round is clean, changing tactic after the third (`using-subteams` §6). The bound is the grant: its expiry (always set) and its caps; the caps count the net diff from base, so a fix that flips the same lines back and forth never reaches them — expiry is what ends such a loop. Every tactic change and its result goes into the Final Report. Non-negotiable review floor:
+2. **Execute** it through the pipeline matching its scope (using-subteams §6). The per-item review is deliberate for an unattended run — §6.8's single review of the whole change applies outside the loop. Fix rounds inside an item follow `using-subteams` §6 Review of fixes; checkpoint reds below follow the same until-green rule; the delta-round cap does not stop an item here — fixes continue until a round is clean, changing tactic after the third (`using-subteams` §6). The bound is the grant: its expiry (always set) and its caps; the caps count the net diff from base, so a fix that flips the same lines back and forth never reaches them — expiry is what ends such a loop. Every tactic change and its result goes into the Final Report. Non-negotiable review floor:
    - Any logic change → **code-reviewer** (mandatory).
    - Security-sensitive or breaking-change item → the **full critic set** — code-reviewer + architecture-guard + devils-advocate, plus **GPT cross-review when Codex is available** (`cross-review` skill; Codex down → Claude-only, never block).
    - Spawn reviewers per the reviewer-name rule (using-subteams §2, `cross-review`): no custom name, or a name containing `code-reviewer`, so the review-gate marker resolves.
@@ -70,7 +70,7 @@ Repeat while the grant is alive and open items remain:
    The deterministic exit codes are the gate, not your judgment. A checkpoint you cannot show output for did not happen.
 4. **Branch on the result:**
    - **Green** (all exit 0, no critical or important review finding open, the last delta round clean, if one ran) → flip the item to `[x]`, update the Rollup (and the subteams `docs/ROADMAP.md` / `docs/SPEC.md` when the item closes a roadmap item, `living-plan` §7), go to the next item.
-   - **Red** → **one** fix attempt (re-dispatch with the failure evidence), then re-run the checkpoint. Second red on the same item → **blocker-checkpoint**: stop the loop, classify per the `## Autonomy Mode` failure table, hand to the operator. (Two strikes here vs the interactive three in `using-subteams` §6.8 — deliberate: an unattended run earns a stricter fuse.)
+   - **Red** → classify it first by the `## Autonomy Mode` failure table. A red from `autonomy-check.sh` (scope or cap) is operator-decision-required: stop. A red typecheck, test or `check-plan.sh` is fixed until green (operator decision 11.12.2026): re-dispatch with the failure evidence and re-run the checkpoint; after the second failed attempt change tactic — the root-cause pass of `systematic-debugging`, a stronger model, splitting the item — and each further attempt tries a tactic not yet tried. Every attempt and its result goes into the Final Report. Stop only on a blocker class: the fix needs an operator decision (an acceptance-criteria change, a file outside the scope), the red comes from something the run cannot fix (environment, an external service — external-evidence-required), or the grant's limits, expiry first.
 
 ## Run-End Review
 
@@ -94,7 +94,7 @@ Living-plan evolution is allowed inside the loop — but the write-once line hol
 Halt the cycle immediately on any of:
 
 - **Plan closed** — no `[ ]` items remain → Run-End Review, then the Final Report.
-- **Blocker** — a second red on one item, or any `## Autonomy Mode` blocker class (operator-decision-required, external-evidence-required). The read-only steps of the Run-End Review still run.
+- **Blocker** — any `## Autonomy Mode` blocker class (operator-decision-required, external-evidence-required). The read-only steps of the Run-End Review still run.
 - **Grant exhausted or expired** — caps hit (the `autonomy-gate` hook blocks the offending edit structurally) or wall-clock expiry passed. The read-only steps of the Run-End Review still run.
 - **Kill-switch — ANY operator message.** A message mid-loop is an immediate stop at the next tool boundary (same rule as `## Autonomy Mode`). If you were mid-item, report state and wait; do not push through.
 
