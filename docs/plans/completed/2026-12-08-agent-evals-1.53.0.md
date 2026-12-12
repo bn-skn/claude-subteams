@@ -1,6 +1,6 @@
 # Plan: 1.53.0 — agent-evals, agent-harness, agent-evaluator, untrusted-content rule
 
-Status: active (2026-12-08). Owner: orchestrator (host-project instance). Operator: Bogdan.
+Status: active (2026-12-08). Owner: orchestrator (host-project instance). Operator: the user.
 
 ## Goal
 Give the plugin a method for building and evaluating PRODUCT AI agents (an agent with tools/APIs/users), which it lacks today: `agent-engineering` and `agent-architect` cover Claude Code subagent teams, `prompt-evaluator` covers single-prompt regression. Plus one plugin-wide rule: external content is data.
