@@ -41,10 +41,15 @@
 # marker at all: availability of the reminder wins over strict gating.
 #
 # Behavior:
-#   - Detects unstaged/uncommitted changes in working tree
-#   - If non-doc files changed but no .md files were updated → _remind()'s a
+#   - Detects this session's changes: uncommitted ones in the session's repo, plus
+#     (since 1.55.1) every file the session edited via Edit/Write in ANY repo or
+#     linked worktree — dirty now or committed since its first edit (the P2
+#     registry written by hooks/post-edit-check). Committing within the turn,
+#     working in another repo, or landing and removing a worktree no longer
+#     hides the change.
+#   - If non-doc files changed but their repo got no .md update → _remind()'s a
 #     reminder to update the decisions journal / descriptive docs, exit 0
-#     (non-blocking — the model is never coerced)
+#     (non-blocking — the model is never coerced). Docs count per repo.
 #
 # Breaking/architectural signal detection:
 #   - If changed files include deletions OR schema/migration files, the hook
@@ -53,20 +58,24 @@
 #     through the normal Case C/D path. The model classifies them via doc-quality-gate.
 #   - See the doc-quality-gate skill for the model-side classifier and per-class
 #     doc requirements.
-#   - Known limitation: filenames containing spaces are not fully parsed (uses awk
-#     $NF); the hook fails toward over-reminding, never toward silence — except
-#     the once-per-changeset marker, which intentionally silences repeats when no
-#     new code files have appeared since the last fire (or the cooldown hasn't
-#     elapsed yet).
+#   - Known limitation: in the session repo's porcelain pass, filenames containing
+#     spaces are not fully parsed (awk $NF; the P2 registry pass parses them); the
+#     hook fails toward over-reminding, never toward silence — except the
+#     once-per-changeset marker, which intentionally silences repeats when no new
+#     code files have appeared since the last fire (or the cooldown hasn't elapsed
+#     yet), and the window (P2 block below): files last touched before the last
+#     reminder or documented pass are not re-judged.
 #
 # Silent (no reminder, empty stdout) when:
 #   - CLAUDE_SUBTEAMS_SKIP_DOC_CHECK=1 is set (escape hatch)
 #   - The changeset marker already covers every current code file, or the
 #     cooldown window (default 45 min, CLAUDE_SUBTEAMS_DOC_REMIND_COOLDOWN_MIN)
 #     since the last fire hasn't elapsed yet
-#   - No changes in working tree
+#   - No changes (uncommitted, or committed by this session in its window)
 #   - Only neutral / lock / config files changed, and no doc-map note pending
 #   - Only docs changed, and no doc-map note pending
+#   - Code changed and every repo with code changes got a .md update, with no
+#     breaking signal left without a CHANGELOG.md update (since 1.55.1)
 #   (Not in a git repo is NOT silent — it gets its own soft advisory, subject to
 #   the same changeset marker gating.)
 #
@@ -134,6 +143,7 @@ fi
 # Opportunistic prune of stale markers (errors ignored — best effort only).
 find "$MARK_BASE_DIR" -type f -mtime +7 -delete 2>/dev/null
 find "${XDG_CACHE_HOME:-$HOME/.cache}/claude-subteams/session-edits" -type f -mtime +7 -delete 2>/dev/null
+find "${XDG_CACHE_HOME:-$HOME/.cache}/claude-subteams/session-files" -type f -mtime +7 -delete 2>/dev/null
 
 # Short, fixed operator-facing header line prepended to every fire, ahead of
 # the case-specific advisory body (see _remind).
@@ -249,99 +259,238 @@ _mark_session() {
 # with whichever terminal reminder ultimately fires, instead of being dropped.
 NOTES=""
 
-# ---- Not in a git repo → soft advisory only ----
+# ---- P2 (1.55.1): this session's changes in every repo and worktree it edited ----
+# hooks/post-edit-check files every Edit/Write under the repo the file lives in
+# (session-files/<session_id>, see the format there). A file counts as changed in
+# the CURRENT WINDOW when it is dirty now, or a local-branch commit touched it after
+# both its first edit in this session and the window start. The window starts at
+# the last time this hook spoke or found the work documented (the marker, or the
+# window file written on a silent documented pass), so a doc edited on day 1 does
+# not cover code written on day 3 of a long session. Queried in the file's own
+# worktree while that exists, else in the main worktree it was landed into.
+# Before 1.55.1 the reminder looked only at the session repo's UNCOMMITTED changes,
+# so it went silent whenever the work was committed within the turn (the commit gate
+# makes that the normal flow), lived in another repo, or sat in a linked worktree.
+# Limits (accepted): Bash-driven edits never reach the registry (they still count
+# only while uncommitted in the session's own repo); another instance's commit to a
+# file this session also edited counts as this session's; a later rename of the
+# file, or a name git C-quotes (contains '"' or '\'), is not matched.
+# Plain bash 3.2 + POSIX awk only: macOS runs this hook under /bin/bash 3.2.
+WINDOW_FILE=""
+[ -n "$SESSION_ID" ] && WINDOW_FILE="$MARK_BASE_DIR/$SESSION_ID.window"
+_mtime() { # epoch mtime, 0 when missing: GNU stat, then BSD/macOS stat
+  [ -e "$1" ] || { echo 0; return; }
+  stat -c %Y "$1" 2>/dev/null || stat -f %m "$1" 2>/dev/null || echo 0
+}
+WINDOW_T=$(_mtime "$MARKER_FILE")
+_wt=$(_mtime "$WINDOW_FILE"); [ "$_wt" -gt "$WINDOW_T" ] 2>/dev/null && WINDOW_T=$_wt
+case "$WINDOW_T" in ''|*[!0-9]*) WINDOW_T=0 ;; esac
+
+SESSION_SET=""   # one "<main-worktree-root> TAB <path-in-repo>" line per changed file
+SF_TMP=""
+_sf_cleanup() { [ -n "$SF_TMP" ] && rm -rf "$SF_TMP"; }
+trap _sf_cleanup EXIT
+if [ -n "$SESSION_ID" ]; then
+  FILES_REG="${XDG_CACHE_HOME:-$HOME/.cache}/claude-subteams/session-files/$SESSION_ID"
+  if [ -s "$FILES_REG" ] && SF_TMP=$(mktemp -d 2>/dev/null); then
+    # Valid lines only (the tail bounds the work in very long sessions).
+    tail -n 2000 "$FILES_REG" | awk -F'\t' 'NF >= 4 && $1 != "" && $2 != "" && $3 != "" && $4 ~ /^[0-9]+$/' > "$SF_TMP/reg"
+    # Resolve the worktree to query, once per distinct worktree root: the root
+    # itself while it is still exactly a worktree root, else the main worktree.
+    : > "$SF_TMP/live"
+    awk -F'\t' '!seen[$3]++ { print $3 "\t" $1 }' "$SF_TMP/reg" | while IFS=$'\t' read -r _froot _key; do
+      _live=""
+      if [ "$(git -C "$_froot" rev-parse --show-toplevel 2>/dev/null)" = "$_froot" ]; then _live="$_froot"
+      elif [ "$(git -C "$_key" rev-parse --show-toplevel 2>/dev/null)" = "$_key" ]; then _live="$_key"; fi
+      [ -n "$_live" ] && printf '%s\t%s\n' "$_froot" "$_live" >> "$SF_TMP/live"
+    done
+    # entries: live TAB key TAB rel TAB since
+    awk -F'\t' -v map="$SF_TMP/live" 'BEGIN { while ((getline l < map) > 0) { split(l, a, "\t"); lv[a[1]] = a[2] } }
+      ($3 in lv) { print lv[$3] "\t" $1 "\t" $2 "\t" $4 }' "$SF_TMP/reg" > "$SF_TMP/entries"
+    # Per worktree: dirty paths ("D TAB path") and the newest local commit time per
+    # path ("T TAB path TAB ctime"), then keep the entries that changed in the window.
+    awk -F'\t' '!($1 in m) || $4 < m[$1] { m[$1] = $4 } END { for (l in m) print l "\t" m[l] }' "$SF_TMP/entries" \
+    | while IFS=$'\t' read -r _live _min; do
+      [ "$_min" -lt "$WINDOW_T" ] && _min=$WINDOW_T
+      {
+        # quotePath=false keeps non-ASCII names literal; a rename shows "old -> new".
+        git -c core.quotePath=false -C "$_live" status --porcelain --untracked-files=all 2>/dev/null \
+          | awk 'length($0) > 3 { p = substr($0, 4); sub(/^.* -> /, "", p); gsub(/^"|"$/, "", p); print "D\t" p }'
+        git -c core.quotePath=false -C "$_live" log --branches HEAD --since="@$_min" --name-only --format='@%ct' 2>/dev/null \
+          | awk '/^@[0-9]+$/ { t = substr($0, 2); next } NF { if (!($0 in best) || t > best[$0]) best[$0] = t }
+                 END { for (p in best) print "T\t" p "\t" best[p] }'
+      } > "$SF_TMP/changed"
+      awk -F'\t' -v live="$_live" -v ch="$SF_TMP/changed" -v win="$WINDOW_T" '
+        BEGIN { while ((getline l < ch) > 0) { n = split(l, a, "\t"); if (a[1] == "D") dirty[a[2]] = 1; else if (n >= 3) ct[a[2]] = a[3] } }
+        $1 == live { p = $3; lim = ($4 > win) ? $4 : win
+                     if ((p in dirty) || ((p in ct) && ct[p] + 0 >= lim + 0)) print $2 "\t" p "\t" live }' "$SF_TMP/entries"
+    done > "$SF_TMP/set"
+    SESSION_SET=$(sort -u "$SF_TMP/set")
+    REG_MIN=$(awk -F'\t' 'NR == 1 || $4 < m { m = $4 } END { print m + 0 }' "$SF_TMP/reg")
+  fi
+fi
+# Lower bound for uncommitted files: one last touched before the window (or, in a
+# session's first window, before its first edit) is not part of this changeset — e.g.
+# a notes file left uncommitted for weeks must not count as documenting new code.
+DOC_LOWER=$WINDOW_T
+[ "$DOC_LOWER" -gt 0 ] 2>/dev/null || DOC_LOWER=$(( ${REG_MIN:-0} + 0 ))
+
+IN_REPO=1
+CWD_KEY=""
 if ! git rev-parse --git-dir &>/dev/null; then
+  IN_REPO=0
+fi
+
+# ---- Not in a git repo → soft advisory only (unless the registry knows better) ----
+if [ "$IN_REPO" -eq 0 ] && [ -z "$SESSION_SET" ]; then
   MSG="[subteams] Session ended outside a git repo — no change detection ran. If docs were touched, the usual places are BACKLOG / CHANGELOG / SYSTEM (decisions journal) and the active plan. If an update is warranted, ask the agent for it."
   _remind "${NOTES}${MSG}" "$USER_LINE" ""
 fi
 
-# ---- Get changed files in working tree (tracked + untracked) ----
-# Capture full porcelain output (two passes: filenames and deletion flags)
-PORCELAIN=$(git status --porcelain 2>/dev/null)
+PORCELAIN=""
+CHANGED_FILES=""
+if [ "$IN_REPO" -eq 1 ]; then
+  # The session repo's main worktree root — the key its files are grouped under.
+  CWD_TOP=$(git rev-parse --show-toplevel 2>/dev/null)
+  CWD_KEY=$(git worktree list --porcelain 2>/dev/null | sed -n '1s/^worktree //p')
+  [ -n "$CWD_KEY" ] || CWD_KEY=$(git rev-parse --show-toplevel 2>/dev/null)
 
-CHANGED_FILES=$(printf '%s\n' "$PORCELAIN" | awk '{ print $NF }')
+  # ---- Get changed files in working tree (tracked + untracked) ----
+  PORCELAIN=$(git status --porcelain 2>/dev/null)
+  CHANGED_FILES=$(printf '%s\n' "$PORCELAIN" | awk 'NF { print $NF }')
 
-# Nothing changed → silent pass
-if [ -z "$CHANGED_FILES" ]; then
-  exit 0
-fi
-
-# ---- P1 per-instance scoping ----
-# hooks/post-edit-check writes every Edit/Write'd file (relpath) into a
-# per-session registry. If that registry exists and is non-empty, restrict
-# PORCELAIN/CHANGED_FILES to the intersection with git status — this session's
-# actual edits — so a reminder never blames another instance's files. Matching
-# is by porcelain's last field ($NF), the same simplistic parsing CHANGED_FILES
-# already used above (renames covered the same way, nothing new there). This
-# narrows the whole downstream classification (Case A-D, signal detection);
-# the separate doc-map freshness check further below intentionally keeps using
-# the unfiltered ALL_PORCELAIN — "did a new spec/ADR appear" isn't an
-# instance-scoped question the way "did I write undocumented code" is.
-# Bash-driven edits (git mv, sed, etc.) never reach post-edit-check and so
-# never land in the registry — accepted degradation (documented there too).
-# If the registry is empty/missing:
-#   - under multi-instance (CLAUDE_SUBTEAMS_MULTI_INSTANCE=1), stay silent —
-#     we can't tell whose changes these are, and silence beats blaming the
-#     wrong instance;
-#   - otherwise, fall through unfiltered (pre-P1 behavior).
-if [ -n "$SESSION_ID" ]; then
-  EDITS_FILE="${XDG_CACHE_HOME:-$HOME/.cache}/claude-subteams/session-edits/$SESSION_ID"
-  if [ -s "$EDITS_FILE" ]; then
-    PORCELAIN=$(awk -v edits="$EDITS_FILE" '
-      BEGIN { while ((getline line < edits) > 0) if (line != "") seen[line] = 1 }
-      { f = $NF; if (f in seen) print }
-    ' <<< "$PORCELAIN")
-    CHANGED_FILES=$(printf '%s\n' "$PORCELAIN" | awk '{ print $NF }')
-    if [ -z "$CHANGED_FILES" ]; then
-      exit 0
+  # ---- P1 per-instance scoping ----
+  # hooks/post-edit-check writes every Edit/Write'd file (relpath) into a
+  # per-session registry. If that registry exists and is non-empty, restrict
+  # PORCELAIN/CHANGED_FILES to the intersection with git status — this session's
+  # actual edits — so a reminder never blames another instance's files. Matching
+  # is by porcelain's last field ($NF). If the registry is empty/missing:
+  #   - under multi-instance (CLAUDE_SUBTEAMS_MULTI_INSTANCE=1), drop the
+  #     porcelain pass — we can't tell whose changes these are, and silence
+  #     beats blaming the wrong instance (the P2 registry above still counts);
+  #   - otherwise, keep it unfiltered (pre-P1 behavior).
+  if [ -n "$CHANGED_FILES" ] && [ -n "$SESSION_ID" ]; then
+    EDITS_FILE="${XDG_CACHE_HOME:-$HOME/.cache}/claude-subteams/session-edits/$SESSION_ID"
+    if [ -s "$EDITS_FILE" ]; then
+      PORCELAIN=$(awk -v edits="$EDITS_FILE" '
+        BEGIN { while ((getline line < edits) > 0) if (line != "") seen[line] = 1 }
+        { f = $NF; if (f in seen) print }
+      ' <<< "$PORCELAIN")
+      CHANGED_FILES=$(printf '%s\n' "$PORCELAIN" | awk 'NF { print $NF }')
+    elif . "$(dirname "$0")/../scripts/lib-mode.sh" 2>/dev/null && mi_on; then
+      PORCELAIN=""
+      CHANGED_FILES=""
     fi
-  elif . "$(dirname "$0")/../scripts/lib-mode.sh" 2>/dev/null && mi_on; then
-    exit 0
   fi
 fi
 
-# ---- Detect breaking/architectural file signals ----
-# Deletions: porcelain status starts with D in col1 or col2
-DELETED_FILES=$(printf '%s\n' "$PORCELAIN" | awk '{
+# ---- One list of this session's changes: "<repo key> TAB <path>" ----
+# Built as "key TAB path TAB worktree-it-lives-in" so stale docs can be checked on disk.
+ALL_CHANGES=$(
+  {
+    if [ -n "$CWD_KEY" ]; then
+      printf '%s\n' "$CHANGED_FILES" | SER_K="$CWD_KEY" SER_T="${CWD_TOP:-$CWD_KEY}" \
+        awk 'BEGIN { k = ENVIRON["SER_K"]; t = ENVIRON["SER_T"] } NF { f = $0; sub(/^.*-> /, "", f); print k "\t" f "\t" t }'
+    fi
+    [ -n "$SESSION_SET" ] && printf '%s\n' "$SESSION_SET"
+  } | sort | awk -F'\t' 'NF && !seen[$1 FS $2]++'
+)
+# Files last touched before the window are out of it (code and docs alike): their
+# state was already judged at the last reminder or documented pass. A missing file
+# (deleted) stays in. One stat call for the whole list (GNU, then BSD/macOS syntax).
+if [ "$DOC_LOWER" -gt 0 ] 2>/dev/null && [ -n "$ALL_CHANGES" ]; then
+  if stat -c %Y / >/dev/null 2>&1; then _stfmt=(-c '%Y %n'); else _stfmt=(-f '%m %N'); fi
+  # The list goes through a file, not argv/env (a single env string is capped at
+  # ~128 KiB on Linux), and NUL-separated paths come from tr (mawk cuts printf at \0).
+  _all_f=$(mktemp 2>/dev/null) || _all_f=""
+  if [ -n "$_all_f" ]; then
+    printf '%s\n' "$ALL_CHANGES" > "$_all_f"
+    ALL_CHANGES=$(awk -F'\t' 'NF >= 3 { print $3 "/" $2 }' "$_all_f" | tr '\n' '\000' \
+      | xargs -0 stat "${_stfmt[@]}" 2>/dev/null \
+      | awk -v low="$DOC_LOWER" -v all="$_all_f" '
+          { i = index($0, " "); m[substr($0, i + 1)] = substr($0, 1, i - 1) + 0 }
+          END { while ((getline l < all) > 0) { split(l, f, "\t"); if (f[2] == "") continue
+                  p = f[3] "/" f[2]; if ((p in m) && m[p] < low) continue
+                  print f[1] "\t" f[2] } }')
+    rm -f "$_all_f"
+  else
+    ALL_CHANGES=$(printf '%s\n' "$ALL_CHANGES" | cut -f1,2)
+  fi
+else
+  ALL_CHANGES=$(printf '%s\n' "$ALL_CHANGES" | cut -f1,2)
+fi
+
+# Nothing changed → silent pass
+if [ -z "$ALL_CHANGES" ]; then
+  exit 0
+fi
+
+# Repos that keep no Markdown at all are not nagged for docs (same spirit as the
+# doc map: never push a project to invent a convention it does not have).
+NO_MD_KEYS=$(printf '%s\n' "$ALL_CHANGES" | awk -F'\t' 'NF && !seen[$1]++ { print $1 }' | while IFS= read -r _k; do
+  [ -n "$(git -C "$_k" ls-files -- '*.md' 2>/dev/null | head -n 1)" ] || printf '%s\n' "$_k"
+done)
+
+# Deletions: porcelain status starts with D in col1 or col2 (session repo, uncommitted)
+DELETED_FILES=$(printf '%s\n' "$PORCELAIN" | awk 'NF {
   status = substr($0, 1, 2)
   if (index(status, "D") > 0) { print $NF }
 }')
 
+# ---- Classify files (one awk pass; per-file shell pipelines blew the timeout) ----
+# Neutral: lock files, gitignore, editor config — don't trigger doc requirement.
+# Docs and CHANGELOG count PER REPO: code in one repo is not documented by a .md
+# touched in another. Output lines:
+#   C TAB <shown path> TAB <1 if its repo got no .md update, else 0>
+#   S TAB <shown path> (schema/data signal)     M TAB <n docs>
+#   L TAB <1 if every repo with a signal also changed its CHANGELOG.md>
+NEUTRAL_RE='^(\.gitignore|\.editorconfig|\.gitattributes|package-lock\.json|yarn\.lock|pnpm-lock\.yaml|Cargo\.lock|go\.sum|poetry\.lock|uv\.lock|composer\.lock)$|(^|/)\.DS_Store$'
+# Values go through ENVIRON, not -v: -v would expand backslash escapes in the regex.
+CLASSIFIED=$(printf '%s\n' "$ALL_CHANGES" | SER_CWD="$CWD_KEY" SER_NEUTRAL="$NEUTRAL_RE" SER_NOMD="$NO_MD_KEYS" awk -F'\t' '
+  BEGIN { cwd = ENVIRON["SER_CWD"]; neutral = ENVIRON["SER_NEUTRAL"]
+          n = split(ENVIRON["SER_NOMD"], a, "\n"); for (i = 1; i <= n; i++) if (a[i] != "") skip[a[i]] = 1 }
+  function shown(k, f) { return (k == cwd) ? f : k "/" f }
+  NF < 2 || $2 == "" { next }
+  {
+    k = $1; f = $2
+    if (f ~ /(migrations\/|\.sql$|\.prisma$|schema\.)/) { sig[k] = 1; sigs[++ns] = shown(k, f) }
+    if (f ~ /(^|\/)CHANGELOG\.md$/) chlog[k] = 1
+    if (f ~ neutral) next
+    if (f ~ /\.md$/) { docs++; doc[k] = 1 } else { code[++nc] = k; codef[nc] = f }
+  }
+  END {
+    for (i = 1; i <= nc; i++) { k = code[i]; print "C\t" shown(k, codef[i]) "\t" ((k in doc) || (k in skip) ? 0 : 1) }
+    for (i = 1; i <= ns; i++) print "S\t" sigs[i]
+    all = 1; for (k in sig) if (!(k in chlog)) all = 0
+    print "M\t" docs + 0
+    print "L\t" all
+  }')
+
 SIGNAL_FILES=""
-
-# Helper: add a file to SIGNAL_FILES list
-_add_signal() {
-  local f="$1"
-  SIGNAL_FILES="${SIGNAL_FILES}  - ${f}
+while IFS= read -r f; do
+  [ -z "$f" ] && continue
+  SIGNAL_FILES="${SIGNAL_FILES}  - ${f} (deleted)
 "
-}
-
-# Check deletions
-while IFS= read -r f; do
-  [ -z "$f" ] && continue
-  _add_signal "$f (deleted)"
 done <<< "$DELETED_FILES"
-
-# Check schema/data files among all changed files
-while IFS= read -r f; do
-  [ -z "$f" ] && continue
-  f=${f##*-> }
-  if printf '%s\n' "$f" | grep -qE '(migrations/|\.sql$|\.prisma$|schema\.)'; then
-    _add_signal "$f (schema/data)"
-  fi
-done <<< "$CHANGED_FILES"
-
-# Boolean: any breaking/architectural signals found?
+SIGNAL_FILES="${SIGNAL_FILES}$(printf '%s\n' "$CLASSIFIED" | awk -F'\t' '$1 == "S" { print "  - " $2 " (schema/data)" }')"
+[ -n "$SIGNAL_FILES" ] && SIGNAL_FILES="${SIGNAL_FILES%
+}
+"
 BREAKING_SIGNALS=0
-if [ -n "$SIGNAL_FILES" ]; then
-  BREAKING_SIGNALS=1
-fi
+[ -n "$SIGNAL_FILES" ] && BREAKING_SIGNALS=1
+CHANGELOG_UPDATED=$(printf '%s\n' "$CLASSIFIED" | awk -F'\t' '$1 == "L" { print $2 }')
+[ -n "$DELETED_FILES" ] && [ -n "$CWD_KEY" ] && ! printf '%s\n' "$ALL_CHANGES" | grep -qxF "$CWD_KEY"$'\t'"CHANGELOG.md" && CHANGELOG_UPDATED=0
+DOC_COUNT=$(printf '%s\n' "$CLASSIFIED" | awk -F'\t' '$1 == "M" { print $2 }')
+CODE_COUNT=$(printf '%s\n' "$CLASSIFIED" | awk -F'\t' '$1 == "C"' | wc -l | tr -d ' ')
+# Every code file (the marker set) and the code files whose repo got no .md update (Case D).
+CODE_LIST_BARE=$(printf '%s\n' "$CLASSIFIED" | awk -F'\t' '$1 == "C" { print $2 }')
+UNDOC_BARE=$(printf '%s\n' "$CLASSIFIED" | awk -F'\t' '$1 == "C" && $3 == 1 { print $2 }')
 
-# Check if CHANGELOG.md is among the changed files
-CHANGELOG_UPDATED=0
-if printf '%s\n' "$CHANGED_FILES" | grep -qE '(^|/)CHANGELOG\.md$'; then
-  CHANGELOG_UPDATED=1
-fi
+LIST_CAP=30
+_bullets() { # <bare list> -> "  - x" lines, at most LIST_CAP, then a count of the rest
+  printf '%s\n' "$1" | awk -v cap="$LIST_CAP" 'NF { n++; if (n <= cap) print "  - " $0 }
+    END { if (n > cap) printf "  … and %d more\n", n - cap }'
+}
 
 # ---- Doc-map freshness: a NEW spec/ADR added while the project's doc map lags ----
 # Closes the gap where "code + a new spec" passed silently because any .md touch counted
@@ -349,13 +498,14 @@ fi
 # One all-untracked listing feeds BOTH the new-doc scan and the map-updated check, so they
 # stay consistent (plain porcelain collapses a fully-untracked parent dir into "?? docs/",
 # hiding the individual file).
-ALL_PORCELAIN=$(git status --porcelain --untracked-files=all 2>/dev/null)
+ALL_PORCELAIN=""
+[ "$IN_REPO" -eq 1 ] && ALL_PORCELAIN=$(git status --porcelain --untracked-files=all 2>/dev/null)
 
 # New tracked docs = ADDED ('A'), UNTRACKED ('??'), or RENAMED-into ('R') files under
 # docs/specs/ or docs/adr/. Parse the path from column 4 (after the 2-char status + space)
 # so filenames with spaces are not truncated; resolve rename arrows and surrounding quotes.
 # (Plans under docs/plans/ are handled by the living-plan gate, not here.)
-NEW_DOC_FILES=$(printf '%s\n' "$ALL_PORCELAIN" | awk '{
+NEW_DOC_FILES=$(printf '%s\n' "$ALL_PORCELAIN" | awk 'NF {
   status = substr($0, 1, 2)
   path = substr($0, 4)
   sub(/^.*-> /, "", path)
@@ -367,7 +517,9 @@ NEW_DOC_FILES=$(printf '%s\n' "$ALL_PORCELAIN" | awk '{
 # Locate the project's doc map: env override, else first existing candidate. If the project
 # has no doc map, stay silent — never nag a project to invent one.
 DOC_MAP=""
-if [ -n "${CLAUDE_SUBTEAMS_DOC_MAP:-}" ] && [ -f "${CLAUDE_SUBTEAMS_DOC_MAP}" ]; then
+if [ "$IN_REPO" -ne 1 ]; then
+  :
+elif [ -n "${CLAUDE_SUBTEAMS_DOC_MAP:-}" ] && [ -f "${CLAUDE_SUBTEAMS_DOC_MAP}" ]; then
   DOC_MAP="${CLAUDE_SUBTEAMS_DOC_MAP}"
 else
   for _cand in docs/INDEX.md INDEX.md docs/SUMMARY.md mkdocs.yml; do
@@ -398,34 +550,6 @@ if [ "$NEW_DOC_NO_MAP" -eq 1 ]; then
 "
 fi
 
-# ---- Classify files ----
-# Neutral: lock files, gitignore, editor config — don't trigger doc requirement
-NEUTRAL_RE='^(\.gitignore|\.editorconfig|\.gitattributes|package-lock\.json|yarn\.lock|pnpm-lock\.yaml|Cargo\.lock|go\.sum|poetry\.lock|uv\.lock|composer\.lock)$|(^|/)\.DS_Store$'
-
-DOC_COUNT=0
-CODE_COUNT=0
-CODE_LIST=""
-CODE_LIST_BARE=""
-
-while IFS= read -r f; do
-  [ -z "$f" ] && continue
-  # Strip the "->" rename arrow if present (git status porcelain for renames)
-  f=${f##*-> }
-  # Skip neutral files
-  if printf '%s\n' "$f" | grep -qE "$NEUTRAL_RE"; then
-    continue
-  fi
-  # Classify
-  if printf '%s\n' "$f" | grep -qE '\.md$'; then
-    DOC_COUNT=$((DOC_COUNT + 1))
-  else
-    CODE_COUNT=$((CODE_COUNT + 1))
-    CODE_LIST="${CODE_LIST}  - ${f}
-"
-    CODE_LIST_BARE="${CODE_LIST_BARE}${f}
-"
-  fi
-done <<< "$CHANGED_FILES"
 
 # Case A: Only neutral files or nothing left after filtering → silent, unless a
 # doc-map note is pending.
@@ -442,13 +566,15 @@ if [ "$CODE_COUNT" -eq 0 ]; then
   if [ -n "$NOTES" ]; then
     _remind "$NOTES" "$USER_LINE" "$CODE_LIST_BARE"
   fi
+  # These docs are judged; move the window so they do not cover code written later.
+  [ -n "$WINDOW_FILE" ] && : > "$WINDOW_FILE" 2>/dev/null
   exit 0
 fi
 
-# Case C: Code + docs both changed
-if [ "$DOC_COUNT" -gt 0 ]; then
+# Case C: Code changed and every repo with code changes also got a .md update
+if [ -z "$UNDOC_BARE" ]; then
   # Breaking signals present AND CHANGELOG not updated → advisory, non-blocking
-  if [ "$BREAKING_SIGNALS" -eq 1 ] && [ "$CHANGELOG_UPDATED" -eq 0 ]; then
+  if [ "$BREAKING_SIGNALS" -eq 1 ] && [ "$CHANGELOG_UPDATED" != "1" ]; then
     MSG=$(
       printf "[subteams] Breaking/architectural signals detected; .md files were updated but CHANGELOG.md wasn't:\n"
       printf '%s' "$SIGNAL_FILES"
@@ -457,38 +583,34 @@ if [ "$DOC_COUNT" -gt 0 ]; then
     _remind "${NOTES}${MSG}" "$USER_LINE" "$CODE_LIST_BARE"
   fi
 
-  # Breaking signals present AND CHANGELOG updated → soft advisory mentioning checklist
-  if [ "$BREAKING_SIGNALS" -eq 1 ] && [ "$CHANGELOG_UPDATED" -eq 1 ]; then
-    MSG=$(
-      printf "[subteams] Code + docs changed, CHANGELOG updated — good. Breaking/architectural signals were seen:\n"
-      printf '%s' "$SIGNAL_FILES"
-      printf "To double-check completeness, the breaking-change checklist is in claude-subteams:doc-quality-gate — ask the agent for it if needed. No action required."
-    )
-    _remind "${NOTES}${MSG}" "$USER_LINE" "$CODE_LIST_BARE"
+  # Documented, no breaking signals → silent (since 1.55.1; it used to say "expected
+  # end state", which asked for nothing yet cost a full extra turn in the bot). The
+  # window file moves the window forward so these docs do not cover later code.
+  # A pending doc-map note still goes out.
+  if [ -n "$NOTES" ]; then
+    _remind "$NOTES" "$USER_LINE" "$CODE_LIST_BARE"
   fi
-
-  # Standard Case C: no breaking signals → soft advisory, no block
-  MSG="[subteams] Code + docs both changed — expected end state. If any non-trivial decision lacks a Decision-context block (format: claude-subteams:decision-context), ask the agent to add one."
-  _remind "${NOTES}${MSG}" "$USER_LINE" "$CODE_LIST_BARE"
+  [ -n "$WINDOW_FILE" ] && : > "$WINDOW_FILE" 2>/dev/null
+  exit 0
 fi
 
-# Case D: Code changed WITHOUT any doc updates → advisory, non-blocking
+# Case D: Code changed in a repo that got no .md update → advisory, non-blocking
 if [ "$BREAKING_SIGNALS" -eq 1 ]; then
   # Escalated message for breaking/architectural changes
   MSG=$(
-    printf "[subteams] Breaking/architectural signals detected and code changed with no .md updates.\n"
+    printf "[subteams] Breaking/architectural signals detected and code changed with no .md updates in its repo.\n"
     printf 'Signal files:\n'
     printf '%s' "$SIGNAL_FILES"
-    printf 'All changed code (no docs):\n'
-    printf '%s' "$CODE_LIST"
+    printf 'Changed code without docs (uncommitted, or committed since the last reminder):\n'
+    _bullets "$UNDOC_BARE"
     printf "The full breaking-change checklist (decision-context block, CHANGELOG, overwritten descriptive section, migration guide) is in claude-subteams:doc-quality-gate — ask the agent to run it when this piece of work wraps up."
   )
 else
   # Standard Case D message
   MSG=$(
-    printf "[subteams] Code changed, no .md updates.\n"
-    printf 'Changed files:\n'
-    printf '%s' "$CODE_LIST"
+    printf "[subteams] Code changed, no .md updates in its repo.\n"
+    printf 'Changed files (uncommitted, or committed since the last reminder):\n'
+    _bullets "$UNDOC_BARE"
     printf "If any of these are non-trivial, consider asking the agent for a Decision-context block (format: claude-subteams:decision-context) and a descriptive-section update; cosmetic-only changes (whitespace, typos, patch bumps) don't need docs."
   )
 fi

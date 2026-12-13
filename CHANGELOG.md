@@ -3,6 +3,22 @@
 All notable changes to this project will be documented in this file.
 Format based on [Keep a Changelog](https://keepachangelog.com/).
 
+## [1.55.1] - 2026-12-13
+
+The doc reminder works again. It had been silent since worktree mode became the default: it saw only the session repo's uncommitted changes, so work committed within the turn, done in another repo, or landed from a worktree never triggered it.
+
+### Fixed
+- **`session-end-reminder` sees this session's committed, cross-repo and worktree changes.** `post-edit-check` files every Edit/Write in a per-session registry (`session-files/<session_id>`: main worktree, path, worktree, first-edit time); the Stop hook counts a filed path when it is dirty or was committed on a local branch since its first edit and since the last reminder, in its own worktree or — once that is removed — in the main one. Multi-instance with an empty P1 registry no longer means silence for the session's own work. ADR-009 amendment 2026-12-13.
+- Docs count per repo: a `.md` in one repo no longer documents code in another; a repo without any tracked `.md` is not nagged.
+- A doc edited early in a long session no longer covers code written later: the window starts at the last reminder or the last documented pass.
+- Works under macOS `/bin/bash` 3.2 (no associative arrays); classification in one awk pass, so long file lists stay inside the hook timeout.
+
+### Changed
+- **Code + docs is silent** unless breaking signals came without a CHANGELOG.md update — the "expected end state" and "CHANGELOG updated — good, no action required" notes asked for nothing and each cost a full extra turn.
+- Files last touched before the current window (or, in a session's first window, before its first edit) are left out — an uncommitted notes file no longer documents every later change.
+- The Case D list shows at most 30 files ("… and N more"); the marker keeps the full set.
+- `session-files/` is pruned after 7 days like the other per-session caches.
+
 ## [1.55.0] - 2026-12-11
 
 Unhobbling revision: fewer obligations that cost subagent rounds, the same safety floor, plus a living project spec and roadmap. Four skills removed (61 → 57). Reviewed natively (code-reviewer, prompt-evaluator) and cross-model (Codex through the new runner); Gemini lane unavailable this round. Fixes re-checked narrowly.

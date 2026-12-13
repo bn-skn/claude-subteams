@@ -56,6 +56,43 @@ if [ -n "$SESSION_ID" ]; then
     || printf '%s\n' "$RELPATH" >> "$EDITS_DIR/$SESSION_ID" 2>/dev/null
 fi
 
+# P2 (1.55.1) repo-aware session registry, read by session-end-reminder. The P1
+# registry above is relative to the SESSION's repo only, and the reminder used to
+# compare it with that repo's uncommitted changes — so an edit in another repo, in
+# a linked worktree, or one committed within the same turn was never seen (the
+# reminder went silent for every commit-in-turn session). Here each edit is filed
+# under the repo it actually lives in: one line per file,
+#   <main-worktree-root> TAB <path-in-repo> TAB <file's-worktree-root> TAB <epoch>
+# where epoch is the first edit's time minus a 60 s margin (this hook is async: a
+# commit can land before it runs). The reader counts a file as changed in this
+# session if it is dirty now OR a commit since that epoch touched it — so the
+# check survives committing, landing a worktree, and removing the worktree.
+# Files outside any git repo (scratch dirs) are not recorded.
+if [ -n "$SESSION_ID" ]; then
+  FDIR=$(dirname "$FILE_PATH")
+  FROOT=$(git -C "$FDIR" rev-parse --show-toplevel 2>/dev/null)
+  # A tab or newline in a path would break the TAB-separated line — skip such files.
+  case "$FILE_PATH$FROOT" in *$'\t'*|*$'\n'*) FROOT="" ;; esac
+  if [ -n "$FROOT" ]; then
+    FPREFIX=$(git -C "$FDIR" rev-parse --show-prefix 2>/dev/null)
+    FREL="${FPREFIX}$(basename "$FILE_PATH")"
+    FMAIN=$(git -C "$FROOT" worktree list --porcelain 2>/dev/null | sed -n '1s/^worktree //p')
+    [ -n "$FMAIN" ] || FMAIN="$FROOT"
+    FILES_DIR="${XDG_CACHE_HOME:-$HOME/.cache}/claude-subteams/session-files"
+    mkdir -p "$FILES_DIR" 2>/dev/null
+    # Dedup on (main, path, worktree) as a line prefix; the key goes through ENVIRON,
+    # not -v, so backslashes are not processed.
+    # Already filed → just touch it, so the 7-day pruning never drops a live session.
+    if PEC_K="$FMAIN"$'\t'"$FREL"$'\t'"$FROOT"$'\t' awk 'BEGIN { k = ENVIRON["PEC_K"] } index($0, k) == 1 { f = 1; exit } END { exit !f }' \
+         "$FILES_DIR/$SESSION_ID" 2>/dev/null; then
+      touch "$FILES_DIR/$SESSION_ID" 2>/dev/null
+    else
+      printf '%s\t%s\t%s\t%s\n' "$FMAIN" "$FREL" "$FROOT" "$(( $(date +%s) - 60 ))" \
+        >> "$FILES_DIR/$SESSION_ID" 2>/dev/null
+    fi
+  fi
+fi
+
 # Warnings are collected and emitted once, at the end, as JSON additionalContext:
 # this hook is async, and an async hook delivers only the JSON fields
 # additionalContext/systemMessage on the next turn — bare stdout is dropped.

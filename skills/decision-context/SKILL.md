@@ -139,7 +139,7 @@ Cycle:
    - If a commit is not happening → the journal entry alone is the durable record.
 4. **Light cases that legitimately skip docs** — cosmetics, typos, whitespace, patch-version bumps with no behavior change, scratch experiments deliberately deferred. State this in your stop message so it is auditable.
 
-The plugin's `session-end-reminder` hook enforces this cycle: at every Stop event, it checks whether non-doc files were modified without any `.md` updates and blocks the stop with instructions to address the gap. Escape hatch: `CLAUDE_SUBTEAMS_SKIP_DOC_CHECK=1`. See `README.md` for full hook behavior.
+The plugin's `session-end-reminder` hook surfaces this cycle: at a Stop event, if the session changed code (uncommitted, or committed since its first edit) in a repo that got no `.md` update, it sends a non-blocking advisory — at most once per changeset. Escape hatch: `CLAUDE_SUBTEAMS_SKIP_DOC_CHECK=1`. See `README.md` for full hook behavior.
 
 ## Cross-References
 

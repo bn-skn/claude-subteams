@@ -1778,6 +1778,137 @@ g_run "$HOOKS" gdot2 "$GM" Edit file_path "$GM/a.txt"; g_run "$HOOKS" gdot2 "$GM
 check "guard: control, normal main file still denied on 2nd hit" 2 "$RC"
 fi   # sec guard
 
+if sec docremind; then
+# 1.55.1: session-end-reminder sees committed, cross-repo and worktree edits (P2 registry).
+# Paths via pwd -P: git reports resolved paths (macOS TMPDIR sits behind /var -> /private/var).
+DRC="$XDG_CACHE_HOME/claude-subteams"
+# pe <sid> <abs-file> — simulate PostToolUse(Write) for a file, from the session cwd $DR_CWD.
+pe() { run_hook "$DR_CWD" post-edit-check "$(jq -nc --arg sid "$1" --arg f "$2" '{session_id:$sid,tool_name:"Write",tool_input:{file_path:$f}}')"; }
+# ser <sid> [cwd] — run the Stop hook; DR_OUT = the systemMessage ('' when silent)
+ser() { run_hook "${2:-$DR_CWD}" session-end-reminder "$(jq -nc --arg sid "$1" '{session_id:$sid}')"; DR_OUT=$(printf '%s' "$OUT" | jq -r '.systemMessage // empty' 2>/dev/null); }
+has() { printf '%s' "$DR_OUT" | grep -qF -- "$1" && echo 1 || echo 0; }
+setmtime() { perl -e 'utime $ARGV[0], $ARGV[0], $ARGV[1]' "$1" "$2"; }   # <epoch> <file>
+reg() { printf '%s\t%s\t%s\t%s\n' "$2" "$3" "$2" "$4" >> "$DRC/session-files/$1"; }  # <sid> <repo> <path> <since>
+mkdir -p "$DRC/session-files" "$DRC/session-end-marks"
+NOW=$(date +%s)
+
+DR_CWD=$(cd "$(mkrepo dr-host)" && pwd -P)      # the session's own repo (clean throughout)
+DR_X=$(cd "$(mkrepo dr-other)" && pwd -P)       # another repo the session works in
+
+# control: dirty code in the session repo, no registry, single instance -> reminder (pre-P2 path)
+DR_C=$(cd "$(mkrepo dr-ctl)" && pwd -P); echo 'x' >> "$DR_C/a.ts"
+ser drc "$DR_C"; check "docremind: control dirty code -> Case D" "1:1" "$(has 'Code changed, no .md updates'):$(has 'a.ts')"
+
+# committed within the turn in the session repo: edit (hook) then commit -> still reported
+echo 'y' >> "$DR_CWD/a.ts"; pe dr1 "$DR_CWD/a.ts"; git -C "$DR_CWD" commit -qam c1
+ser dr1; check "docremind: committed in-turn edit -> Case D lists a.ts" "1:1" "$(has 'Code changed, no .md updates'):$(has '  - a.ts')"
+
+# code + doc committed in one repo -> documented: silent, and the window moves forward
+echo 'more' >> "$DR_CWD/doc.md"; echo 'y2' >> "$DR_CWD/a.ts"; pe dr1b "$DR_CWD/a.ts"; pe dr1b "$DR_CWD/doc.md"; git -C "$DR_CWD" commit -qam c2
+ser dr1b; check "docremind: code + doc committed -> silent, window file written" ":1" "$DR_OUT:$([ -e "$DRC/session-end-marks/dr1b.window" ] && echo 1 || echo 0)"
+
+# a doc from an earlier window does not cover code committed after it (long sessions)
+DR_S=$(cd "$(mkrepo dr-sticky)" && pwd -P)
+reg dr1c "$DR_S" a.ts $((NOW - 1000)); reg dr1c "$DR_S" doc.md $((NOW - 1000)); reg dr1c "$DR_S" b.ts $((NOW - 1000))
+echo 1 >> "$DR_S/a.ts"; echo 1 >> "$DR_S/doc.md"; GIT_COMMITTER_DATE="@$((NOW - 600)) +0000" git -C "$DR_S" commit -qam old
+ser dr1c "$DR_S"; check "docremind: sticky control — old code + doc, no window -> silent (documented)" "" "$DR_OUT"
+echo 'export const b = 1;' > "$DR_S/b.ts"; git -C "$DR_S" add b.ts; git -C "$DR_S" commit -qm new
+ser dr1c "$DR_S"; check "docremind: window from the documented pass -> later code-only commit reported alone" "1:0" "$(has '  - b.ts'):$(has '  - a.ts')"
+
+# another repo: committed code there, session cwd clean -> reported with its absolute path
+echo 'z' >> "$DR_X/a.ts"; pe dr2 "$DR_X/a.ts"; git -C "$DR_X" commit -qam x1
+ser dr2; check "docremind: cross-repo committed edit -> listed by absolute path" 1 "$(has "  - $DR_X/a.ts")"
+
+# docs only in the session repo do not cover code in another repo (per-repo docs)
+echo 'w' >> "$DR_X/a.ts"; pe dr3 "$DR_X/a.ts"; git -C "$DR_X" commit -qam x2
+echo 'note' >> "$DR_CWD/doc.md"; pe dr3 "$DR_CWD/doc.md"
+ser dr3; check "docremind: doc in host repo, code in other repo -> Case D for the other repo" "1:1" "$(has 'no .md updates in its repo'):$(has "$DR_X/a.ts")"
+git -C "$DR_CWD" checkout -q -- doc.md
+
+# linked worktree: edit + commit there, land (ff) into main, remove the worktree -> still reported
+DR_W="$TMP/dr-wt"; git -C "$DR_X" worktree add -q "$DR_W" -b feat/dr 2>/dev/null; DR_W=$(cd "$DR_W" && pwd -P)
+printf 'export const b = 2;\n' > "$DR_W/b.ts"; pe dr4 "$DR_W/b.ts"; git -C "$DR_W" add b.ts; git -C "$DR_W" commit -qm w1
+git -C "$DR_X" merge -q --ff-only feat/dr; git -C "$DR_X" worktree remove "$DR_W"; git -C "$DR_X" branch -qd feat/dr
+ser dr4; check "docremind: landed + removed worktree -> reported under the main repo" 1 "$(has "  - $DR_X/b.ts")"
+
+# discarded worktree (never committed, removed with --force) -> nothing to report
+DR_W2="$TMP/dr-wt2"; git -C "$DR_X" worktree add -q "$DR_W2" -b feat/dr2 2>/dev/null; DR_W2=$(cd "$DR_W2" && pwd -P)
+echo 'tmp' > "$DR_W2/c.ts"; pe dr5 "$DR_W2/c.ts"; git -C "$DR_X" worktree remove --force "$DR_W2"
+ser dr5; check "docremind: discarded worktree -> silent" "" "$DR_OUT"
+
+# a file outside any repo and a gitignored file -> not counted
+mkdir -p "$TMP/dr-scratch"; echo s > "$TMP/dr-scratch/s.ts"; pe dr6 "$TMP/dr-scratch/s.ts"
+echo 'ign.ts' > "$DR_X/.gitignore"; git -C "$DR_X" add .gitignore; git -C "$DR_X" commit -qm ign; echo i > "$DR_X/ign.ts"; pe dr6 "$DR_X/ign.ts"
+ser dr6; check "docremind: scratch + ignored files -> silent" "" "$DR_OUT"
+check "docremind: scratch file not in the P2 registry" 0 "$(grep -c 'dr-scratch' "$DRC/session-files/dr6" 2>/dev/null; true)"
+
+# a commit OLDER than the session's first edit of that file does not count
+reg dr7 "$DR_X" a.ts $((NOW + 3600))
+ser dr7; check "docremind: commit before the first edit -> silent" "" "$DR_OUT"
+
+# a commit that only exists on a remote-tracking ref does not count (local branches only)
+# (dates in the future keep mkrepo's own initial commit out of the window)
+DR_R=$(cd "$(mkrepo dr-remote)" && pwd -P); reg dr7r "$DR_R" a.ts $((NOW + 50))
+git -C "$DR_R" checkout -q -b tmp; echo r >> "$DR_R/a.ts"; GIT_COMMITTER_DATE="@$((NOW + 100)) +0000" git -C "$DR_R" commit -qam remote
+git -C "$DR_R" update-ref refs/remotes/origin/x tmp; git -C "$DR_R" checkout -q main; git -C "$DR_R" branch -qD tmp
+ser dr7r "$DR_R"; check "docremind: commit only on refs/remotes -> silent" "" "$DR_OUT"
+
+# a repo that keeps no Markdown at all is not nagged
+DR_N="$TMP/dr-nomd"; mkdir -p "$DR_N"; git -C "$DR_N" init -q -b main; echo 'a' > "$DR_N/a.ts"; git -C "$DR_N" add a.ts; git -C "$DR_N" commit -qm base
+DR_N=$(cd "$DR_N" && pwd -P); echo b >> "$DR_N/a.ts"; pe dr7n "$DR_N/a.ts"; git -C "$DR_N" commit -qam c
+ser dr7n "$DR_N"; check "docremind: repo without any .md -> silent" "" "$DR_OUT"
+
+# dirty code + dirty doc stays documented on the next Stop (the window must not turn it into Case D)
+DR_D=$(cd "$(mkrepo dr-dirty)" && pwd -P); echo 'c' >> "$DR_D/a.ts"; echo 'd' >> "$DR_D/doc.md"; pe dr11 "$DR_D/a.ts"; pe dr11 "$DR_D/doc.md"
+ser dr11 "$DR_D"; DR_FIRST=$DR_OUT; sleep 1; ser dr11 "$DR_D"
+check "docremind: dirty code + dirty doc -> silent on two Stops" ":" "$DR_FIRST:$DR_OUT"
+
+# an uncommitted doc from an earlier window documents nothing new (notes left dirty for weeks)
+DR_O=$(cd "$(mkrepo dr-olddoc)" && pwd -P)
+reg dr12 "$DR_O" doc.md $((NOW - 1000)); reg dr12 "$DR_O" b.ts $((NOW - 1000))
+echo 'old note' >> "$DR_O/doc.md"; setmtime $((NOW - 900)) "$DR_O/doc.md"
+: > "$DRC/session-end-marks/dr12.window"; setmtime $((NOW - 500)) "$DRC/session-end-marks/dr12.window"
+echo 'export const b = 1;' > "$DR_O/b.ts"; git -C "$DR_O" add b.ts; git -C "$DR_O" commit -qm code
+ser dr12 "$DR_O"; check "docremind: uncommitted doc from an earlier window does not cover new code" 1 "$(has '  - b.ts')"
+
+# a large changeset (> 128 KiB of paths) still gets reported — no argv/env size limit in the way
+DR_B=$(cd "$(mkrepo dr-big)" && pwd -P); DR_LONG=$(printf 'd%.0s' $(seq 1 120)); mkdir -p "$DR_B/$DR_LONG"
+for i in $(seq 1 900); do echo "x" > "$DR_B/$DR_LONG/f$i.ts"; reg dr13 "$DR_B" "$DR_LONG/f$i.ts" $((NOW - 100)); done
+: > "$DRC/session-end-marks/dr13.window"; setmtime $((NOW - 200)) "$DRC/session-end-marks/dr13.window"
+git -C "$DR_B" add . && git -C "$DR_B" commit -qm big
+ser dr13 "$DR_B"; check "docremind: 900 long paths -> still reported, capped" 1 "$(has '… and 870 more')"
+
+# a doc-only turn moves the window: it does not document code written after it
+DR_E=$(cd "$(mkrepo dr-donly)" && pwd -P); echo 'doc' >> "$DR_E/doc.md"; pe dr14 "$DR_E/doc.md"; git -C "$DR_E" commit -qam docs
+ser dr14 "$DR_E"; DR_FIRST=$DR_OUT; sleep 1
+echo 'export const c = 1;' > "$DR_E/c.ts"; pe dr14 "$DR_E/c.ts"; git -C "$DR_E" add c.ts; git -C "$DR_E" commit -qm code
+ser dr14 "$DR_E"; check "docremind: doc-only turn, then code -> code reported" ":1" "$DR_FIRST:$(has '  - c.ts')"
+
+# multi-instance with no registry and a dirty tree stays silent (unchanged P1 rule)
+DR_M=$(cd "$(mkrepo dr-mi)" && pwd -P); echo 'm' >> "$DR_M/a.ts"
+(cd "$DR_M" && printf '{"session_id":"dr8"}' | CLAUDE_SUBTEAMS_MULTI_INSTANCE=1 bash "$HOOKS/session-end-reminder") > "$TMP/out" 2>/dev/null
+check "docremind: MI + no registry + foreign dirty file -> silent" "" "$(cat "$TMP/out")"
+# ...but under MI the P2 registry still reports the session's own committed edit
+git -C "$DR_M" checkout -q -- a.ts
+echo 'q' >> "$DR_M/a.ts"; (cd "$DR_M" && jq -nc --arg f "$DR_M/a.ts" '{session_id:"dr9",tool_name:"Edit",tool_input:{file_path:$f}}' | bash "$HOOKS/post-edit-check") >/dev/null 2>&1
+git -C "$DR_M" commit -qm m1 -- a.ts
+(cd "$DR_M" && printf '{"session_id":"dr9"}' | CLAUDE_SUBTEAMS_MULTI_INSTANCE=1 bash "$HOOKS/session-end-reminder") > "$TMP/out" 2>/dev/null
+DR_OUT=$(jq -r '.systemMessage // empty' < "$TMP/out" 2>/dev/null)
+check "docremind: MI + own committed edit -> reported" 1 "$(has '  - a.ts')"
+
+# long lists are capped in the message (the marker keeps the full set)
+for i in $(seq 1 35); do echo "export const v$i = $i;" > "$DR_X/m$i.ts"; pe dr10 "$DR_X/m$i.ts"; done
+git -C "$DR_X" add . && git -C "$DR_X" commit -qm many
+ser dr10; check "docremind: 35 files -> 30 listed + '… and 5 more'" "1:30" "$(has '… and 5 more'):$(printf '%s\n' "$DR_OUT" | grep -c "  - $DR_X/m")"
+check "docremind: marker keeps all 35" 35 "$(grep -c "$DR_X/m" "$DRC/session-end-marks/dr10")"
+
+# once per changeset: an immediate second Stop with nothing new stays silent
+ser dr10; check "docremind: repeat Stop, same changeset -> silent" "" "$DR_OUT"
+
+# hooks run under macOS /bin/bash 3.2: no bash-4-only constructs in any hook
+check "docremind: hooks use no bash-4-only features" "" "$(grep -nE 'declare -A|local -A|mapfile|readarray|\$\{[A-Za-z_][A-Za-z_0-9]*(,,|\^\^)' "$HOOKS"/* 2>/dev/null)"
+fi   # sec docremind
+
 echo
 if [ "$FAILS" -eq 0 ]; then echo "ALL PASS"; else echo "$FAILS FAILED"; fi
 [ "$FAILS" -eq 0 ]
